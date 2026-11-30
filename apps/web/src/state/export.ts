@@ -92,7 +92,7 @@ export async function renderPng(opts: ExportOptions): Promise<Rendered> {
     const root = getComputedStyle(document.documentElement)
     const keepNode = (n: Node) => {
       if (!(n instanceof Element)) return true
-      if (n.matches('.connect-handle, .resize-handle, .comment-badge, .column-toggle, .position-lock-badge, .grid-glow, .area-actions, .area-grip, .area-empty-hint, .area-edge, .sticker-selection-layer, .sticker-selection, .sticker-accessible-pick')) return false
+      if (n.matches('.connect-handle, .resize-handle, .comment-badge, .column-toggle, .position-lock-badge, .grid-glow, .area-actions, .area-grip, .area-empty-hint, .area-edge, .sticker-selection-layer, .sticker-selection, .sticker-accessible-pick, .convention-actions')) return false
       const sticker = n.getAttribute('data-sticker-id')
       if (sticker && !keep.has(sticker)) return false
       const card = n.getAttribute('data-card-id')

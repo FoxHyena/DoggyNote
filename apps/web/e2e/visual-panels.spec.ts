@@ -78,7 +78,7 @@ for (const theme of ['light', 'dark'] as const) {
       await headerCoversTop(panel, '.share-head')
       const actions = panel.locator('.share-actions').last()
       await actions.scrollIntoViewIfNeeded()
-      await expect(actions.getByRole('button', { name: 'Turn off' })).toBeInViewport()
+      await expect(actions.getByRole('button', { name: 'Stop new joins', exact: true })).toBeInViewport()
       expect(await actions.evaluate((element) => [...element.children].every((child) => child.getBoundingClientRect().right <= element.getBoundingClientRect().right + 1))).toBe(true)
       await page.keyboard.press('Escape')
       await expect(page.getByTestId('share')).toBeFocused()

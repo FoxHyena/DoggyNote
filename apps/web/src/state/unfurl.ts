@@ -4,24 +4,31 @@ import * as doc from './doc.ts'
 
 export type Unfurled = { title?: string; description?: string; image?: string; siteName?: string }
 
-const inFlight = new Set<Id>()
+const inFlight = new Set<string>()
 
 /** Fetch a link card's title/description/image through the Worker. Not an undo step. */
 export async function unfurl(id: Id, opts: { keepStatusOnError?: boolean } = {}) {
   const card = doc.getCard(id) as Card<'link'> | undefined
-  if (!card || inFlight.has(id) || doc.isReadOnly()) return
-  inFlight.add(id)
-  try {
-    const meta = await api<Unfurled>(`/api/unfurl?url=${encodeURIComponent(card.content.url)}`)
+  if (card?.type !== 'link' || !doc.canWriteObject(card)) return
+  const url = card.content.url
+  const requestKey = JSON.stringify([id, url])
+  if (inFlight.has(requestKey)) return
+  inFlight.add(requestKey)
+  const currentCard = () => {
     const cur = doc.getCard(id) as Card<'link'> | undefined
+    return cur?.type === 'link' && cur.content.url === url && !cur.deletedAt && !cur.purged && doc.canWriteObject(cur) ? cur : undefined
+  }
+  try {
+    const meta = await api<Unfurled>(`/api/unfurl?url=${encodeURIComponent(url)}`)
+    const cur = currentCard()
     if (cur) doc.silent({ [id]: { content: { ...cur.content, ...meta, title: meta.title || cur.content.title, status: 'ok' } } as Partial<Card> })
   } catch (err) {
-    const cur = doc.getCard(id) as Card<'link'> | undefined
+    const cur = currentCard()
     // Offline: leave it pending so it retries next time the card mounts.
     if (cur && navigator.onLine && !opts.keepStatusOnError) doc.silent({ [id]: { content: { ...cur.content, status: 'error' } } as Partial<Card> })
     console.warn('[doggynote] unfurl failed', err)
   } finally {
-    inFlight.delete(id)
+    inFlight.delete(requestKey)
   }
 }
 

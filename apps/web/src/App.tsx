@@ -8,6 +8,7 @@ import { COPY } from '@doggynote/theme'
 import * as doc from './state/doc.ts'
 import { createTheme } from './theme.ts'
 import { Canvas } from './canvas/Canvas.tsx'
+import { SmartCardPicker } from './ui/SmartCardPicker.tsx'
 import { Toolbar } from './ui/Toolbar.tsx'
 import { TopBar } from './ui/TopBar.tsx'
 import { ConnectBanner, SelectionBar } from './ui/SelectionBar.tsx'
@@ -180,7 +181,7 @@ function EditorApp() {
             <Show when={(canReadBoard(boardId()) || isPreviewBoard(boardId())) && doc.getBoard(boardId())} fallback={<div class="gone"><h1>This board is unavailable</h1><p>Your access may have changed. Your other boards are still available.</p><button class="primary-btn" onClick={() => openBoard(homeBoardId())}>My Doghouse</button></div>}>
               <Canvas readOnly={!editable()} />
             </Show>
-            <Show when={editable()}><SelectionBar /><StickerTray /><StickerControls /><Show when={phone()}><MobileStickerButton /></Show><ConnectBanner /><TrashPanel /></Show>
+            <Show when={editable()}><SmartCardPicker /><SelectionBar /><StickerTray /><StickerControls /><Show when={phone()}><MobileStickerButton /></Show><ConnectBanner /><TrashPanel /></Show>
             <CanvasControls readOnly={!editable()} />
             <ToyboxPanel />
             <CommentsPanel readOnly={!editable()} />

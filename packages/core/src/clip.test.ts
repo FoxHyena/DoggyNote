@@ -29,6 +29,16 @@ describe('clips', () => {
     expect(Object.keys(clip.objects[0]!).filter((k) => /^t[rkc]\d/.test(k)).sort()).toEqual(['tc200001100001', 'tk100001', 'tr200001'])
   })
 
+  it('copies only current task details, including when pasting an older clip', () => {
+    const t = { ...card('t', 'todo', 0, 0, { title: '', items: [{ id: 'keep', text: 'Pack', done: false }] }), taskDue_keep: '2027-02-24', taskFlag_removed: true }
+    const clip = collectClip(['t'], store([t])) as ClipPayload
+    expect(clip.objects[0]).toHaveProperty('taskDue_keep', '2027-02-24')
+    expect(clip.objects[0]).not.toHaveProperty('taskFlag_removed')
+    const pasted = materialise({ ...clip, objects: [t] }, { at: { x: 0, y: 0 }, boardId: 'T', maxZ: 0, now: 1, newId: fresh })
+    expect(pasted.objects[0]).not.toHaveProperty('taskFlag_removed')
+    expect(t.taskFlag_removed).toBe(true)
+  })
+
   it('pastes with new ids, the layout centred on the point, stacking kept above the board', () => {
     const clip = collectClip(['a', 'b'], store([a, b, ab])) as ClipPayload
     const { objects, roots } = materialise(clip, { at: { x: 1000, y: 1000 }, boardId: 'T', maxZ: 10, now: 5, newId: fresh })

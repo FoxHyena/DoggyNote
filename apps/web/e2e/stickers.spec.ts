@@ -39,7 +39,11 @@ test('link preview, one-shot placement, keyboard transforms, undo, reload, colle
   await expect(page.getByTestId('placed-sticker')).toHaveCount(2)
   const copy = await stickerState(page, (await page.locator('.placed-sticker.selected').getAttribute('data-sticker-id'))!)
   expect(copy.angle).toBe(32); expect(copy.w).toBe(210)
-  await page.getByRole('button', { name: 'Bury', exact: true }).click()
+  const beforeBury = await camera(page)
+  await page.getByRole('button', { name: 'Bury', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('canvas')).toBeFocused()
+  expect(await camera(page)).toEqual(beforeBury)
   await expect(page.getByTestId('placed-sticker')).toHaveCount(1)
   await expect(page.getByTestId('toast')).toContainText('Buried 1 sticker')
   await page.getByTestId('tool-trash').click()
@@ -69,6 +73,16 @@ test('link preview, one-shot placement, keyboard transforms, undo, reload, colle
     await expect(p.getByTestId('tool-stickers')).toHaveCount(0)
     await expect.poll(() => p.getByTestId('placed-sticker').first().locator('img').evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
   } finally { await viewer.close() }
+
+  // The reset button lives beside the sticker, in the ring overlay. Deleting
+  // from that keyboard target returns focus to the same viewport too.
+  await page.locator(`[data-sticker-id="${copy.id}"] .sticker-accessible-pick`).focus()
+  await page.getByTestId('sticker-reset').focus()
+  const beforeDelete = await camera(page)
+  await page.keyboard.press('Delete')
+  await expect(page.getByTestId('placed-sticker')).toHaveCount(1)
+  await expect(page.getByTestId('canvas')).toBeFocused()
+  expect(await camera(page)).toEqual(beforeDelete)
 })
 
 test('artwork-only grid opens a contextual preview and its source pack without placing', async ({ page, request }) => {

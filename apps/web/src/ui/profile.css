@@ -16,3 +16,13 @@
 .profile-actions { display: flex; justify-content: flex-end; flex-shrink: 0; gap: 8px; padding-top: 8px; }
 .profile-actions button { min-height: 44px; }
 .person-info .person-username { margin-bottom: 4px; overflow-wrap: anywhere; }
+.profile-colours { border: 0; margin: 16px 0 0; padding: 0; min-width: 0; }
+.profile-colours legend { font-weight: 600; }
+.colour-preview, .profile-swatches { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.colour-preview svg { color: var(--person-color); }
+.profile-swatches label { position: relative; display: grid; place-items: center; min-width: 30px; min-height: 34px; cursor: pointer; }
+.profile-swatches input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.profile-swatches span { display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 14px; background: var(--person-color); color: var(--person-ink); padding-inline: 4px; font-size: 12px; pointer-events: none; }
+.profile-swatches input:checked + span { outline: 2px solid var(--dn-text); outline-offset: 2px; }
+.profile-swatches input:focus-visible + span { outline: 3px solid var(--dn-selection); outline-offset: 3px; }
+.profile-fields .profile-swatches input { min-height: 0; height: 100%; margin: 0; }

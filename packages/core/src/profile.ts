@@ -10,3 +10,9 @@ export function normalizeDisplayName(value: unknown): string | null | undefined 
   const name = value.trim()
   return name.length <= DISPLAY_NAME_MAX ? name || null : undefined
 }
+
+export const PERSON_COLORS = ['sky', 'ball', 'lilac', 'collar', 'gold', 'peach'] as const
+export type PersonColor = typeof PERSON_COLORS[number]
+export function isPersonColor(value: unknown): value is PersonColor {
+  return PERSON_COLORS.some(color => color === value)
+}

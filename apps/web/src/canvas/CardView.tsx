@@ -27,6 +27,7 @@ import { SwatchCard } from '../cards/SwatchCard.tsx'
 import { SketchCard } from '../cards/SketchCard.tsx'
 import { InkCard } from '../cards/InkCard.tsx'
 import { TableCard } from '../cards/table/TableGrid.tsx'
+import { connectMode } from '../state/ui.ts'
 import { CardLabels } from '../ui/Labels.tsx'
 import { SyncedMarker } from '../ui/SyncedCopies.tsx'
 import { copiesOf } from '../state/synced.ts'
@@ -93,7 +94,7 @@ export function CardView(props: { card: Card; lod: boolean; readOnly: boolean; i
         resizing: resizingId() === props.card.id,
         colored: cardColor(props.card.color) !== 'none',
       }}
-      tabIndex={-1}
+      tabIndex={connectMode() && !props.readOnly ? 0 : -1}
       role="group"
       aria-label={props.lod ? undefined : cardSpokenName(props.card, (id) => boardDisplayTitle(doc.getBoard(id), 'Board'))}
       data-card-id={props.card.id}

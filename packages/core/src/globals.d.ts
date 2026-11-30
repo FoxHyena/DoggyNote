@@ -5,6 +5,9 @@ declare class URL {
   constructor(url: string, base?: string)
   readonly href: string
   readonly protocol: string
+  readonly port: string
+  readonly username: string
+  readonly password: string
   readonly hostname: string
   readonly pathname: string
 }

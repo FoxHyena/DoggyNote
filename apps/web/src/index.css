@@ -623,8 +623,8 @@ html[data-input='mouse'] .connect-handle:hover {
 .rich blockquote {
   margin: 0 0 0.4em;
   padding-left: 10px;
-  border-left: 3px solid var(--dn-border);
-  color: var(--dn-text-muted);
+  border-left: 3px solid currentColor;
+  color: inherit;
 }
 
 .rich code {
@@ -734,10 +734,10 @@ html[data-input='mouse'] .connect-handle:hover {
 /* Markdown markers on the line you're editing: visible, but quiet. */
 .note-editor .cm-md-mark { opacity: 0.4; }
 .note-editor .cm-md-quote {
-  border-left: 3px solid var(--dn-border);
+  border-left: 3px solid currentColor;
   padding-left: 10px !important;
-  opacity: 0.8;
 }
+.note-editor .cm-md-quote .cm-md-mark { opacity: 1; }
 .note-editor .cm-md-codeblock {
   font: 0.92em ui-monospace, SFMono-Regular, Menlo, monospace;
   background: color-mix(in srgb, currentColor 7%, transparent);
@@ -913,6 +913,8 @@ html[data-input="mouse"] .fmt:hover {
 }
 
 .todo-text {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
@@ -2489,3 +2491,24 @@ html[data-input='mouse'] [data-tooltip]:hover::after, [data-tooltip]:focus-visib
 
 /* A column body mid-slide: clip its cards and keep their layout to itself. */
 .column-body.sliding { overflow: hidden; contain: layout paint; will-change: height; }
+
+.task-plan-summary { display: flex; flex-wrap: wrap; gap: 2px 9px; font-size: .85em; line-height: 1.4; }
+.task-plan-summary .overdue { font-weight: 700; }
+.todo-edit-row { flex-wrap: wrap; }
+.todo-edit-row .todo-input { flex: 1; min-width: 0; }
+.task-details-toggle { width: 26px; height: 26px; color: inherit; }
+.task-details { display: grid; gap: 6px; width: 100%; padding: 6px; }
+.task-details label { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+.task-details label:last-child { justify-content: flex-start; }
+.task-details input[type=date] { min-width: 0; max-width: 70%; font: inherit; }
+.todo-item[data-row-id] { position: relative; }
+.todo-item.row-target, .connect-mode .todo-item[data-row-id]:is(:hover, :focus-visible) { outline: 2px solid currentColor; outline-offset: 1px; border-radius: 3px; }
+.task-connector { position: absolute; right: -8px; top: 50%; width: 16px; height: 16px; margin-top: -8px; cursor: crosshair; }
+.task-connector::after { content: ''; display: none; margin: 4px; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.todo-item:hover > .task-connector::after { display: block; }
+.smart-picker { width: min(360px, 100%); max-height: 76dvh; color: var(--dn-text); }
+.smart-picker-body { display: grid; gap: 8px; margin-top: 12px; }
+.smart-picker-body .menu-item { min-height: 44px; text-align: left; }
+.smart-picker-body form { display: grid; gap: 8px; }
+.smart-picker-body input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--dn-border); border-radius: 8px; background: var(--dn-bg); color: inherit; font: inherit; font-size: 16px; }
+.smart-picker-body a { color: inherit; justify-self: start; }

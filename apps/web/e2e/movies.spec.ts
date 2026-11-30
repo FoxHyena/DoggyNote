@@ -36,7 +36,8 @@ const paste = (page: Page, text: string) =>
   }, text)
 
 test('search for a film, pick it with the keyboard, and its poster is stored as our own image', async ({ page }) => {
-  await page.getByTestId('tool-movie').click()
+  await page.getByTestId('tool-smart').click()
+  await page.getByRole('button', { name: 'Movies & TV' }).click()
   const search = page.getByTestId('movie-search')
   await expect(search).toBeFocused()
   await search.fill('inter')
@@ -55,7 +56,8 @@ test('search for a film, pick it with the keyboard, and its poster is stored as 
 })
 
 test('people are left out, no match says so, and an unpicked card goes away', async ({ page }) => {
-  await page.getByTestId('tool-movie').click()
+  await page.getByTestId('tool-smart').click()
+  await page.getByRole('button', { name: 'Movies & TV' }).click()
   const search = page.getByTestId('movie-search')
   await search.fill('severance')
   await expect(page.getByTestId('movie-result')).toHaveText([/Severance\s*2022 · Show/])
@@ -174,7 +176,8 @@ test('a card made by an agent names the title; the app fetches the rest once app
 
 test('without a TMDB token the search says it isn’t set up', async ({ page }) => {
   await page.route('**/api/movies/search?*', (r) => r.fulfill({ status: 503, json: { error: 'Movie search isn’t set up on this server yet.', notSetUp: true } }))
-  await page.getByTestId('tool-movie').click()
+  await page.getByTestId('tool-smart').click()
+  await page.getByRole('button', { name: 'Movies & TV' }).click()
   await page.getByTestId('movie-search').fill('interstellar')
   await expect(page.getByRole('alert')).toHaveText('Movie search isn’t set up on this server yet.')
 })
@@ -259,4 +262,76 @@ test('an IMDb link TMDB doesn’t know still says what it was', async ({ page })
   const card = page.locator('[data-type=movie]')
   await expect(card.getByTestId('movie-title')).toHaveText('IMDb tt0000001')
   await expect(card).toContainText('Couldn’t fetch the details.')
+})
+
+test('the smart picker cancels cleanly and saves a convention edition offline', async ({ page }) => {
+  await page.getByTestId('tool-smart').click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('card')).toHaveCount(0)
+  await page.getByTestId('tool-smart').click()
+  await page.getByRole('button', { name: 'Conventions', exact: true }).click()
+  await page.locator('#con-edition').fill('good dog')
+  await page.getByRole('button', { name: /Good Dog 2027/ }).click()
+  const card = page.getByTestId('card').filter({ hasText: 'Good Dog 2027' })
+  await expect(card).toContainText('Pack Hall')
+  await expect(card).toContainText('2027-02-28')
+  await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveAttribute('href', 'https://example.org/')
+  await page.context().setOffline(true)
+  await card.getByRole('button', { name: 'Refresh details' }).click()
+  await expect(card).toContainText('Refresh unavailable')
+  await expect(card).toContainText('Pack Hall')
+})
+
+test('a smart-card drop detects a column buried while the picker is open', async ({ page }) => {
+  const [id] = await seedCards(page, [{ type: 'column', x: 180, y: 80, content: { title: 'Plans' } }])
+  const column = page.locator(`[data-card-id="${id}"]`)
+  await page.getByTestId('tool-smart').dragTo(column.getByTestId('column-body'))
+  const choice = page.getByRole('button', { name: 'Movies & TV' })
+  await expect(choice).toBeVisible()
+  const response = await postSync(page.request, { data: { changes: [{ id, patch: { deletedAt: Date.now() } }] } })
+  expect(response.ok()).toBe(true)
+  await expect(column).toHaveCount(0, { timeout: 15_000 })
+  await choice.click()
+  await expect(page.getByText('That spot is no longer available. Choose a new spot for your card.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Smart card' })).toHaveCount(0)
+  await waitForSync(page)
+  const { objects } = await pullAllObjects(page.request)
+  expect(objects.some(o => o.columnId === id && !o.deletedAt && !o.purged)).toBe(false)
+})
+
+test('dropping a smart card between two column cards keeps that slot through source selection', async ({ page }) => {
+  const id = crypto.randomUUID()
+  const [, , last] = await seedCards(page, [
+    { id, type: 'column', x: 180, y: 80, content: { title: 'Plans' } },
+    { type: 'note', columnId: id, order: 1, content: { md: 'First item' } },
+    { type: 'note', columnId: id, order: 2, content: { md: 'Last item' } },
+  ])
+  await page.getByTestId('tool-smart').dragTo(page.locator(`[data-card-id="${last}"]`), { targetPosition: { x: 20, y: 3 } })
+  await page.getByRole('button', { name: 'Conventions', exact: true }).click()
+  await page.locator('#con-edition').fill('https://cons.fyi/good-dog-2027')
+  await page.getByRole('button', { name: 'Add convention' }).click()
+  const children = page.locator(`[data-card-id="${id}"]`).getByTestId('column-body').getByTestId('card')
+  await expect(children).toHaveCount(3)
+  await expect(children.nth(0)).toContainText('First item')
+  await expect(children.nth(1)).toContainText('Good Dog 2027')
+  await expect(children.nth(2)).toContainText('Last item')
+})
+
+test('convention links use the same source card on paste and quick capture', async ({ page }) => {
+  const id = `sample-${crypto.randomUUID()}`
+  const url = `https://cons.fyi/${id}`
+  await paste(page, url)
+  await expect(page.getByTestId('link-title')).toHaveAttribute('href', url)
+  await waitForSync(page)
+  await page.goto('/#/capture')
+  await page.reload()
+  await page.getByTestId('capture-input').fill(url)
+  await page.getByTestId('capture-input').press('Enter')
+  await expect(page.getByTestId('capture-status')).toContainText('Saved')
+  const { objects } = await pullAllObjects(page.request)
+  type SavedCard = { boardId: string; type: string; content?: { url?: string; siteName?: string } }
+  const copies = objects.filter((o: SavedCard) => o.content?.url === url) as SavedCard[]
+  expect(copies).toHaveLength(2)
+  expect(copies.every(c => c.type === 'link' && c.content?.siteName === 'cons.fyi')).toBe(true)
+  expect(copies.some(c => c.boardId.startsWith('toybox:'))).toBe(true)
 })

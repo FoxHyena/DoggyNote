@@ -4,17 +4,18 @@ import './canvas-entry.css'
 import { For, Show, createSignal } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import { DEFAULT_SIZE, findFreeSpot, screenToWorld, type CardType, type Vec } from '@doggynote/core'
+import { chooseSmartCard } from './SmartCardPicker.tsx'
 import { frameChat } from '../canvas/chatViewport.ts'
-import { rectOf } from '../canvas/layout.ts'
+import { columnInsertIndex, rectOf } from '../canvas/layout.ts'
 import { COPY } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
-import { appendOrder, createCard, type Placement } from '../state/actions.ts'
+import { columnChildren, columnSlot, createCard, type Placement } from '../state/actions.ts'
 import { boardId, selection, camera, connectMode, setConnectMode, setTrashOpen, trashOpen, viewport } from '../state/ui.ts'
 import { addAnyFiles, addImages } from '../canvas/paste.ts'
 import { beginBoardDrawing, boardDrawing, endBoardDrawing } from '../state/drawing.ts'
 import { Icon, type IconName } from './icons.tsx'
 
-export type Tool = { id: CardType | 'line' | 'draw'; label: string; icon: IconName }
+export type Tool = { id: CardType | 'smart' | 'line' | 'draw'; label: string; icon: IconName }
 
 export const TOOLS: Tool[] = [
   { id: 'note', label: 'Note', icon: 'note' },
@@ -26,7 +27,7 @@ export const TOOLS: Tool[] = [
   { id: 'column', label: 'Column', icon: 'column' },
   { id: 'table', label: COPY.table.label, icon: 'table' },
   { id: 'area', label: 'Area', icon: 'multi' },
-  { id: 'movie', label: 'Movie', icon: 'film' },
+  { id: 'smart', label: 'Smart card', icon: 'cards' },
   { id: 'swatch', label: 'Colour', icon: 'swatch' },
   { id: 'sketch', label: 'Sketch', icon: 'sketch' },
   { id: 'draw', label: 'Draw', icon: 'draw' },
@@ -44,11 +45,14 @@ export function useTool(id: Tool['id'], place: () => Placement | null): string |
   endBoardDrawing()
   if (id === 'line') { setConnectMode(connectMode() ? null : { from: null }); return }
   const at = place()
-  if (at) return createCard(id, at)
+  if (!at) return
+  if (id === 'smart') { chooseSmartCard(at); return }
+  return createCard(id, at)
 }
 
 /** A click on a tool drops the card near the viewport centre, in free space. */
-export function centrePlacement(type: CardType = 'note'): Placement {
+export function centrePlacement(tool: CardType | 'smart' = 'note'): Placement {
+  const type = tool === 'smart' ? 'movie' : tool
   const inside = areaAddPoint(type)
   if (inside) return { at: inside, areaId: addingToArea() ?? [...selection()][0] }
   const v = viewport()
@@ -64,8 +68,12 @@ export function placementAt(clientX: number, clientY: number): Placement | null 
   const v = viewport()
   if (clientX < v.left || clientY < v.top || clientX > v.left + v.width || clientY > v.top + v.height) return null
   const col = (document.elementFromPoint(clientX, clientY)?.closest('.card-column') as HTMLElement | null)?.dataset.cardId
-  if (col) return { columnId: col, order: appendOrder(col) }
-  return { at: screenToWorld(camera(), { x: clientX - v.left, y: clientY - v.top }) }
+  const at = screenToWorld(camera(), { x: clientX - v.left, y: clientY - v.top })
+  if (col) {
+    const kids = columnChildren(col)
+    return columnSlot(col, kids, columnInsertIndex(kids, at.y))
+  }
+  return { at }
 }
 
 export function Toolbar() {

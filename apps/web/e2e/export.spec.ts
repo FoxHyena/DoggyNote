@@ -1,6 +1,7 @@
+import { seedCards } from './touch.ts'
 import { FIXTURES } from './ports.ts'
 import { postSync } from './helpers.ts'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { cardByText, dragBy, freshBoard, waitForSync } from './helpers.ts'
 
@@ -172,3 +173,44 @@ test('export is not offered for nothing', async ({ page }) => {
   await page.getByTestId('export-go').click()
   await expect(page.getByTestId('export-error')).toContainText('empty')
 })
+
+for (const theme of ['light', 'dark']) {
+  test(`a PNG keeps the blue quote rule and checklist row arrow in ${theme}`, async ({ page }) => {
+    await page.addInitScript(mode => localStorage.setItem('doggynote.theme', mode), theme)
+    await freshBoard(page, 'Convention weekend')
+    const [note, todo] = await seedCards(page, [
+      { type: 'note', x: 0, y: 0, w: 230, color: '#285EF6', content: { md: '## Hotel details\n\n> Reservations close on February 16.' } },
+      { type: 'todo', x: 350, y: 0, w: 260, content: { title: 'Convention weekend', items: [
+        { id: 'train', text: 'Plan the train journey', done: false },
+        { id: 'hotel', text: 'Book a room', done: false },
+        { id: 'badges', text: 'Pack badges', done: false },
+      ] }, fields: { taskScheduled_train: '2027-02-12', taskDue_hotel: '2027-02-16', taskFlag_hotel: true } },
+    ])
+    const id = crypto.randomUUID()
+    expect((await postSync(page.request, { data: { changes: [{ id, patch: { id, kind: 'connection', createdAt: 1,
+      boardId: boardOf(page), from: note, fromSide: 'right', to: todo, toSide: 'left', toItemId: 'hotel', arrow: 'end' } }] } })).ok()).toBe(true)
+    await page.reload()
+    await expect(page.getByTestId('connection-end')).toHaveCount(1)
+    await waitForSync(page)
+    const relative = async (selector: string) => (await page.waitForFunction(selector => {
+      const el = document.querySelector(selector), card = el?.closest<HTMLElement>('.card')
+      if (!el || !card?.offsetWidth) return null
+      const bounds = card.getBoundingClientRect(), box = el.getBoundingClientRect(), scale = bounds.width / card.offsetWidth
+      return { x: (box.left - bounds.left) / scale, y: (box.top - bounds.top + box.height / 2) / scale }
+    }, selector)).jsonValue()
+    const quote = await relative('.rich blockquote'), target = await relative('[data-row-id="hotel"]')
+    const png = await exportWith(page, { scope: 'board', scale: '1', background: 'theme' })
+    const points: [number, number][] = [[PAD + quote.x + 1, PAD + quote.y], [1, 1]]
+    for (let dy = -3; dy <= 3; dy++) points.push([PAD + 350 - 14, PAD + target.y + dy])
+    const { px: [rule, background, ...arrow] } = await inspect(page, png, points)
+    expect(near(rule, [255, 255, 255])).toBe(true)
+    // Sample the filled triangle, far enough from its antialiased tip to distinguish it from the line.
+    const ink = await cssColor(page, '--dn-text-muted')
+    expect(near(background, ink)).toBe(false)
+    expect(arrow.filter(pixel => near(pixel, ink)).length).toBeGreaterThanOrEqual(4)
+    if (process.env.BOARD_FEEDBACK_PREVIEW && test.info().project.name === 'chromium') {
+      await mkdir(process.env.BOARD_FEEDBACK_PREVIEW, { recursive: true })
+      await writeFile(`${process.env.BOARD_FEEDBACK_PREVIEW}/board-${theme}.png`, png)
+    }
+  })
+}

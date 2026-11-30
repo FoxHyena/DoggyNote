@@ -1,6 +1,6 @@
 import './ui/canvas-entry.css'
 import { Match, Switch, createSignal, onMount } from 'solid-js'
-import { DEFAULT_SIZE, movieRefFromUrl, newId, safeHref, type Board, type Card } from '@doggynote/core'
+import { DEFAULT_SIZE, smartUrl, newId, safeHref, type Board, type Card } from '@doggynote/core'
 import { BoardIconSvg } from './ui/icons.tsx'
 import { COPY } from '@doggynote/theme'
 import { api } from './state/api.ts'
@@ -99,13 +99,12 @@ export function Capture() {
     if (!t || !u) return
     const href = safeHref(t)
     const isUrl = !!href && !/\s/.test(t)
-    const movie = isUrl ? movieRefFromUrl(href!) : null
+    const inbox = `toybox:${u.id}`
+    const smart = isUrl ? smartUrl(href) : null
     // Movie and link cards fill in their details when the Inbox first shows them.
-    const card = movie
-      ? baseCard('movie', `toybox:${u.id}`, { kind: 'imdbId' in movie ? 'movie' : movie.kind, title: '', ...('imdbId' in movie ? { imdbId: movie.imdbId } : { tmdbId: movie.tmdbId }), status: 'pending' })
-      : isUrl
-        ? baseCard('link', `toybox:${u.id}`, { url: href!, status: 'pending' })
-        : baseCard('note', `toybox:${u.id}`, { md: t })
+    const card = smart ? baseCard(smart.type, inbox, smart.content)
+      : isUrl ? baseCard('link', inbox, { url: href, status: 'pending' })
+      : baseCard('note', inbox, { md: t })
     void save([card])
   }
 

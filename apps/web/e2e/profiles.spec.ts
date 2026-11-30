@@ -28,6 +28,12 @@ test('display name: keyboard containment and long identity labels in both themes
       await page.screenshot({ path: `../../docs/qa/profiles/desktop-${mode}-account.png` })
     }
     await editProfile(page)
+    if (process.env.BOARD_FEEDBACK_PREVIEW && test.info().project.name === 'chromium') {
+      const dir = process.env.BOARD_FEEDBACK_PREVIEW
+      mkdirSync(dir, { recursive: true })
+      await page.getByRole('radio', { name: 'Lilac' }).check()
+      await page.screenshot({ path: `${dir}/desktop-${mode}.png` })
+    }
     if (process.env.PROFILE_QA && test.info().project.name === 'chromium') await page.screenshot({ path: `../../docs/qa/profiles/desktop-${mode}-editor.png` })
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('edit-profile')).toBeFocused()
@@ -67,8 +73,18 @@ test('display names reach collaborators, sharing, old comments and public viewer
     await expect(other.locator('.comment-author')).toHaveText(me.username)
     await other.getByTestId('collaborators').click()
     await editProfile(page)
+    await page.getByRole('radio', { name: 'Lilac' }).check()
     await page.getByLabel('Display name', { exact: true }).fill('Oreo 🐺')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const accent = await other.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dn-person-lilac').trim())
+    const peer = other.getByTestId('participant').filter({ hasText: me.username })
+    await page.getByTestId('collaborators').click()
+    await page.getByRole('button', { name: 'Look here', exact: true }).click()
+    const ping = other.getByTestId('remote-ping').filter({ hasText: 'Oreo 🐺' })
+    await expect(ping).toBeVisible()
+    expect(await ping.evaluate(el => getComputedStyle(el).getPropertyValue('--person-color').trim())).toBe(accent)
+    await expect.poll(() => peer.evaluate(el => getComputedStyle(el).getPropertyValue('--person-color').trim())).toBe(accent)
+
     await expect(other.getByTestId('participant').filter({ hasText: me.username })).toContainText('Oreo 🐺', { timeout: 15000 })
     // A pull with no changed comments still refreshes their current identities.
     await other.reload()

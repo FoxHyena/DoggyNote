@@ -1,6 +1,6 @@
 import { profileName } from '@doggynote/core'
 import { SheetGrip } from './SheetGrip.tsx'
-import { For, Show, createResource, createSignal, onCleanup, onMount } from 'solid-js'
+import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js'
 import type { Id } from '@doggynote/core'
 import { boardDisplayTitle } from '@doggynote/theme'
 import { ApiError, api } from '../state/api.ts'
@@ -40,6 +40,22 @@ function SharePanel(props: { boardId: Id; onClose: () => void }) {
     return api<Sharing>(`/api/shares?boardId=${encodeURIComponent(id)}`)
   })
   const sharing = () => list.error ? undefined : list()
+  const [now, setNow] = createSignal(Date.now())
+  createEffect(() => {
+    const time = now()
+    const expiries = (sharing()?.shares ?? []).flatMap(s => s.expiresAt && s.expiresAt > time ? [s.expiresAt] : [])
+    if (!expiries.length) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(1, Math.min(...expiries) - Date.now()))
+    onCleanup(() => clearTimeout(timer))
+  })
+  const people = createMemo(() => {
+    const members = new Map<string, Member>()
+    for (const grant of sharing()?.members ?? []) {
+      const previous = members.get(grant.userId)
+      if (!previous || grant.permission === 'edit') members.set(grant.userId, grant)
+    }
+    return [...members.values()]
+  })
   const [permission, setPermission] = createSignal<'view' | 'edit'>('view')
   const [includeChildren, setIncludeChildren] = createSignal(true)
   const [allowSignup, setAllowSignup] = createSignal(false)
@@ -75,10 +91,10 @@ function SharePanel(props: { boardId: Id; onClose: () => void }) {
     catch (e) { setError(e instanceof ApiError ? e.message : 'Could not reach the server. Check your connection and try again.') }
     finally { setBusy(false) }
   }
-  async function create() {
+  async function create(settings = { includeChildren: includeChildren(), permission: permission(), allowSignup: allowSignup() }) {
     await action(async () => {
       await syncNow()
-      await api('/api/shares', { method: 'POST', json: { boardId: props.boardId, includeChildren: includeChildren(), permission: permission(), allowSignup: allowSignup() } })
+      await api('/api/shares', { method: 'POST', json: { boardId: props.boardId, includeChildren: settings.includeChildren, permission: settings.permission, allowSignup: settings.allowSignup } })
     })
   }
   async function addMember(e: SubmitEvent) {
@@ -121,7 +137,7 @@ function SharePanel(props: { boardId: Id; onClose: () => void }) {
       <Show when={sharing()?.members.length}>
         <section class="share-section share-existing" aria-label="People with access">
           <strong>People with access</strong>
-          <ul class="share-members"><For each={sharing()?.members ?? []}>{(m) => <li data-testid="share-member"><span>{profileName(m)}<br /><small>@{m.username}</small><br /><small>{m.permission === 'edit' ? 'Can edit' : 'View only'}{m.viaLink ? ' · via invitation link' : ''}</small></span><button class="bar-btn" disabled={busy()} aria-label={`Remove access for ${profileName(m)} (@${m.username})`} onClick={() => void action(() => api(`/api/boards/${encodeURIComponent(props.boardId)}/members/${encodeURIComponent(m.id)}`, { method: 'DELETE' }))}>Remove</button></li>}</For></ul>
+          <ul class="share-members"><For each={people()}>{(m) => <li data-testid="share-member"><span>{profileName(m)}<br /><small>@{m.username}</small><br /><small>{m.permission === 'edit' ? 'Can edit' : 'View only'}{m.viaLink ? ' · via invitation link' : ''}</small></span><button class="bar-btn" disabled={busy()} aria-label={`Remove access for ${profileName(m)} (@${m.username})`} onClick={() => void action(() => api(`/api/boards/${encodeURIComponent(props.boardId)}/people/${encodeURIComponent(m.userId)}`, { method: 'DELETE' }))}>Remove</button></li>}</For></ul>
         </section>
       </Show>
       <Show when={sharing()?.shares.length}>
@@ -129,11 +145,11 @@ function SharePanel(props: { boardId: Id; onClose: () => void }) {
           <strong>Existing links</strong>
           <ul class="share-list"><For each={sharing()?.shares ?? []}>{(s) => <li data-testid="share-link">
             <input class="share-url" readonly aria-label={`${s.permission === 'edit' ? 'Editing' : 'View-only'} link`} value={shareUrl(s.token, s.permission)} data-testid="share-url" onFocus={(e) => e.currentTarget.select()} />
-            <div class="share-actions"><span class="share-meta">{s.permission === 'edit' ? 'Can edit' : 'View only'} · {s.includeChildren ? 'with inner boards' : 'this board only'}</span><button class="bar-btn" onClick={() => void copy(s)}>{copied() === s.token ? 'Copied!' : 'Copy'}</button><button class="bar-btn" data-testid="revoke-share" disabled={busy()} onClick={() => void action(() => api(`/api/shares/${encodeURIComponent(s.token)}`, { method: 'DELETE' }))}>Turn off</button></div>
-            <Show when={s.expiresAt}><span class="share-expiry">{s.expiresAt! <= Date.now() ? 'Expired for new recipients' : `Accept by ${new Date(s.expiresAt!).toLocaleDateString()}`}{s.allowSignup ? ' · Account creation allowed' : ''}</span></Show>
+            <div class="share-actions"><span class="share-meta">{s.permission === 'edit' ? 'Can edit' : 'View only'} · {s.includeChildren ? 'with inner boards' : 'this board only'}</span><Show when={!s.expiresAt || s.expiresAt > now()} fallback={<button class="bar-btn" disabled={busy()} onClick={() => void create(s)}>Create new invitation</button>}><button class="bar-btn" onClick={() => void copy(s)}>{copied() === s.token ? 'Copied!' : 'Copy'}</button></Show><button class="bar-btn" data-testid="revoke-share" disabled={busy()} onClick={() => void action(() => s.permission === 'edit' ? api(`/api/shares/${encodeURIComponent(s.token)}/close`, { method: 'POST', json: {} }) : api(`/api/shares/${encodeURIComponent(s.token)}`, { method: 'DELETE' }))}>{s.permission === 'edit' ? 'Stop new joins' : 'Turn off public link'}</button></div>
+            <Show when={s.expiresAt}><span class="share-expiry">{s.expiresAt! <= now() ? 'Expired for new recipients' : `Accept by ${new Date(s.expiresAt!).toLocaleDateString()}`}{s.allowSignup ? ' · Account creation allowed' : ''}</span></Show>
             <Show when={s.permission === 'view' && s.scopeVersion === 0}><p class="share-sub">Legacy link: includes referenced boards. Create a new link to share only this board and its nested boards.</p></Show>
           </li>}</For></ul>
-          <p class="share-sub">Turning a link off removes access granted through it. Previously downloaded copies cannot be recalled.</p>
+          <Show when={sharing()?.shares.some(link => link.permission === 'edit')}><p class="share-sub">People who already joined keep their access. To remove someone, use People with access.</p></Show>
         </section>
       </Show>
     </div>

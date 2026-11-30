@@ -7,7 +7,7 @@ import {
   changesPosition,
   positionLocks,
   isAreaItem, isArea,
-  isTableField,
+  isTableField, TASK_FIELD,
   diff,
   type Board,
   type Card,
@@ -525,7 +525,7 @@ function historyAllowed(tx: Transaction): boolean {
     // put back a value over what someone else has since written to that same field.
     const now = current as unknown as Record<string, unknown>, expected = change.before as Record<string, unknown>
     const unchanged = (key: string) => JSON.stringify(now[key] ?? null) === JSON.stringify(expected[key] ?? null)
-    return [...POSITION_FIELDS, 'h'].every((key) => !(key in change.after) || unchanged(key)) && Object.keys(change.after).every((key) => !isTableField(key) || unchanged(key))
+    return [...POSITION_FIELDS, 'h'].every((key) => !(key in change.after) || unchanged(key)) && Object.keys(change.after).every((key) => !(isTableField(key) || TASK_FIELD.test(key)) || unchanged(key))
   })
 }
 

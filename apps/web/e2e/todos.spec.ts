@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { MOD, clickEmpty, freshBoard, waitForSync } from './helpers.ts'
+import { MOD, clickEmpty, freshBoard, pullAllObjects, waitForSync } from './helpers.ts'
 import { seedCards } from './touch.ts'
 
 // To-do lists tidy themselves: a ticked task sinks below the open ones a beat
@@ -148,4 +148,39 @@ test('clearing a done task’s text makes it a blank open task, and Backspace th
   await page.keyboard.press('Escape')
   await expect.poll(() => texts(page)).toEqual(['Vacuum'])
   await expect(list.locator('.todo-item')).toHaveCount(1)
+})
+
+test('task details survive checking and reopening a checklist', async ({ page }) => {
+  const card = await seedList(page, [item('Book hotel'), item('Pack')])
+  await card.locator('.todo-title').dblclick()
+  await page.getByRole('button', { name: 'Task details for Book hotel' }).click()
+  await card.getByLabel('Schedule', { exact: true }).fill('2027-02-19')
+  await card.getByLabel('Due', { exact: true }).fill('2027-02-24')
+  await card.getByLabel('Flag', { exact: true }).check()
+  await page.keyboard.press('Escape')
+  const row = card.locator('[data-item-id="book-hotel"]')
+  await expect(row).toContainText('Flagged')
+  await row.getByRole('checkbox').check()
+  await waitForSync(page)
+  await page.reload()
+  await expect(row).toContainText('Scheduled')
+  await expect(row).toContainText('Due')
+  await expect(row.getByRole('checkbox')).toBeChecked()
+  const cardId = await card.getAttribute('data-card-id')
+  const saved = async () => (await pullAllObjects(page.request)).objects.find((o: { id: string }) => o.id === cardId)
+  await card.locator('.todo-title').click()
+  await page.getByTestId('todo-options').click()
+  await page.getByTestId('todo-clear-done').click()
+  await expect(row).toHaveCount(0)
+  await waitForSync(page)
+  const cleared = await saved()
+  expect(cleared).toBeDefined()
+  expect(cleared).not.toHaveProperty('taskDue_book-hotel')
+  expect(cleared).not.toHaveProperty('taskFlag_book-hotel')
+  await page.keyboard.press(`${MOD}+z`)
+  await expect(row).toContainText('Flagged')
+  await expect(row).toContainText('Scheduled')
+  await expect(row).toContainText('Due')
+  await waitForSync(page)
+  expect(await saved()).toHaveProperty('taskDue_book-hotel', '2027-02-24')
 })

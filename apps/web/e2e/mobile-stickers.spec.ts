@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { at, camera, cardByText, setAccountAppearance, waitForSync } from './helpers.ts'
-import { Fingers, center, longPress, note, seedCards, tap, tapHoldSlide, tapOn, touchDrag } from './touch.ts'
+import { Fingers, center, longPress, note, seedCards, setCamera, tap, tapHoldSlide, tapOn, touchDrag } from './touch.ts'
 import { importFixturePack, openStickerTray, seedStickers, stickerBoard, stickerRingPoint, stickerState } from './sticker-helpers.ts'
 
 test.use({ trace: 'retain-on-failure' })
@@ -169,15 +169,20 @@ test('moving a sticker over a note being edited never selects text; a double-tap
   const sticker = page.getByTestId('placed-sticker')
   await expect(sticker).toHaveCount(1)
   // Edit the note beside the sticker, then pick the sticker up from on top of it.
+  await setCamera(page, { x: -24, y: -110, zoom: 0.65 })
   const words = cardByText(page, 'Words to not select')
   await tapOn(page, words); await tapOn(page, words)
   await expect(page.getByTestId('note-editor')).toBeVisible()
+  await expect.poll(async () => (await camera(page)).zoom).toBeGreaterThan(0.65)
+  await page.waitForTimeout(300) // Let the note's entry animation finish.
+  const editingCamera = await camera(page)
   const p = await center(sticker)
   await tap(page, p)
   await expect(page.getByTestId('note-editor')).toHaveCount(0)
   const before = await stickerState(page)
   // A finger back down within 300 ms would be a double-tap (slide-zoom); a person lifts and regrips slower.
   await page.waitForTimeout(400)
+  expect(await camera(page)).toEqual(editingCamera)
   // Held still first, the way a long-press would start a native selection.
   await touchDrag(page, p, { x: p.x + 40, y: p.y + 60 }, { hold: 600 })
   expect((await stickerState(page)).x).toBeGreaterThan(before.x + 25)

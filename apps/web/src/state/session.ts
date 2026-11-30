@@ -1,10 +1,11 @@
+import type { PersonColor } from '@doggynote/core'
 import { startProfiles, clearProfiles } from './profiles.ts'
 import { createSignal } from 'solid-js'
 import { ApiError, api, clearAssetToken, setBearer } from './api.ts'
 import * as doc from './doc.ts'
 import { isTauri, tokenStore } from './platform.ts'
 
-export type User = { id: string; username: string; displayName?: string | null; isAdmin: boolean; avatarId?: string | null }
+export type User = { id: string; username: string; displayName?: string | null; isAdmin: boolean; avatarId?: string | null; personColor?: PersonColor | null }
 
 const USER_KEY = 'doggynote.user'
 /** Survives sign-out and expired sessions, so signing in as someone else clears the local copy. */

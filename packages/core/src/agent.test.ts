@@ -1,6 +1,10 @@
+import { z } from 'zod'
 import { expect, it } from 'vitest'
 import { agentObjectSchema, agentProposalSchema } from './agent.ts'
 const note = { id: 'note-1', kind: 'card', type: 'note', boardId: 'board-1', x: 0, y: 0, w: 260, h: 80, z: 1, color: 'none', content: { md: '# Hello' }, createdAt: 1 }
+it('exposes the proposal input as JSON Schema for MCP tool discovery', () => {
+  expect(z.toJSONSchema(agentProposalSchema, { io: 'input' }).properties).toHaveProperty('operations')
+})
 it('accepts complete typed note, file and image objects', () => {
   expect(agentObjectSchema.safeParse(note).success).toBe(true)
   expect(agentObjectSchema.safeParse({ ...note, type: 'file', content: { assetId: 'existing-asset', name: 'notes.pdf', size: 1024, mime: 'application/pdf', status: 'ok' } }).success).toBe(true)

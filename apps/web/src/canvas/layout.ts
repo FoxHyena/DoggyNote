@@ -13,7 +13,7 @@ const measured = new Map<Id, number>()
 const measuredWidths = new Map<Id, number>()
 export const [layoutTick, setLayoutTick] = createSignal(0)
 let layoutQueued = false
-function invalidateMountedLayout() {
+export function invalidateMountedLayout() {
   if (layoutQueued) return
   layoutQueued = true
   queueMicrotask(() => { layoutQueued = false; setLayoutTick((n) => n + 1) })
@@ -93,6 +93,15 @@ export function cardHeight(c: Card): number {
 }
 
 export const worldPosition = (item: AreaItem) => itemWorldPosition(item, doc.get)
+
+/** Insertion slot in the visible column order for a drop at this world coordinate. */
+export function columnInsertIndex(kids: Card[], y: number): number {
+  const index = kids.findIndex(k => {
+    const rect = rectOf(k.id)
+    return rect && y < rect.y + rect.h / 2
+  })
+  return index < 0 ? kids.length : index
+}
 export const worldSticker = (sticker: Sticker): Sticker => ({ ...sticker, ...worldPosition(sticker) })
 const [frozenAreas, setFrozenAreas] = createSignal<ReadonlyMap<Id, Rect>>(new Map())
 export function freezeArea(id: Id) {
@@ -133,6 +142,20 @@ export function rectOf(id: Id): Rect | null {
     return { x: pos.x + x, y: pos.y + y, w: el.offsetWidth, h: el.offsetHeight }
   }
   return { ...worldPosition(c), w: c.w, h: cardHeight(c) }
+}
+
+// Keep the card edge for row links so the line stays outside the task text.
+// Native offsets remain in world units while the canvas pans and zooms.
+export function endpointRect(cardId: Id, itemId?: Id | null): Rect | null {
+  const box = rectOf(cardId)
+  if (!box || !itemId || typeof itemId !== 'string') return box
+  const el = cardEl(cardId)
+  const row = el?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(itemId)}"]`)
+  if (!el || !row || !row.offsetHeight) return box
+  let top = 0
+  let node: HTMLElement | null = row
+  while (node && node !== el) { top += node.offsetTop; node = node.offsetParent as HTMLElement | null }
+  return node === el ? { ...box, y: box.y + top, h: row.offsetHeight } : box
 }
 
 /** Column layout as drawn zoomed out: a header strip, then children stacked with an 8px inset and gap. */

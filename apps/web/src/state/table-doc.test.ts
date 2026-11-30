@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cellKey, colKey, rowKey, setCells, starterTable, tableColumns, tableRows, type Card, type Obj } from '@doggynote/core'
+import { taskField, cellKey, colKey, rowKey, setCells, starterTable, tableColumns, tableRows, type Card, type Obj } from '@doggynote/core'
 import * as doc from './doc.ts'
 import { toast, setToast } from './toast.ts'
 vi.mock('./idb.ts', () => ({ getAll: async () => new Map(), putDocument: async () => {}, clearAll: async () => {} }))
@@ -19,6 +19,21 @@ beforeEach(async () => {
   doc.setWriteGuard(() => true)
   doc.loadSnapshot([{ id: 'qa-board', kind: 'board', parentId: null, title: 'QA', icon: 'paw', color: 'none', createdAt: 1 }, table()] as Obj[])
   setToast(null)
+})
+
+it('keeps a collaborator’s task date when undoing or redoing an older change', () => {
+  const task = { ...table(), type: 'todo', content: { title: '', items: [{ id: 'row', text: 'Pack', done: false }] } } as Card
+  doc.loadSnapshot([task])
+  doc.update({ t: { [taskField('row', 'due')]: '2027-01-02' } })
+  doc.undo()
+  doc.receiveRemote([{ ...task, taskDue_row: '2027-01-03' } as Obj])
+  doc.redo()
+  expect(toast()).toMatch(/Cannot redo/)
+  doc.update({ t: { [taskField('row', 'due')]: '2027-01-04' } })
+  doc.receiveRemote([{ ...task, taskDue_row: '2027-01-05' } as Obj])
+  doc.undo()
+  expect(toast()).toMatch(/Cannot undo/)
+  expect(doc.get('t')).toHaveProperty('taskDue_row', '2027-01-05')
 })
 
 describe('undoing a table edit', () => {

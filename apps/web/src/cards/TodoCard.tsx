@@ -1,11 +1,14 @@
-import { For, Index, Show, createEffect, createSignal, on, onMount } from 'solid-js'
-import { doneLabel, newId, sameOrder, settleItems, toggleItem, type Card, type Id, type TodoItem } from '@doggynote/core'
+import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
+import { calendarDay, removedTaskFields, taskField, taskPlan, type TaskPlan, doneLabel, newId, sameOrder, settleItems, toggleItem, type Card, type Id, type TodoItem } from '@doggynote/core'
 import { COPY } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
-import { editIsNewCard, endEdit, onEndEdit } from '../state/ui.ts'
+import { editFields, editIsNewCard, endEdit, onEndEdit } from '../state/ui.ts'
 import { takeEditCaret } from '../canvas/Canvas.tsx'
 import { BoardIconSvg, Icon } from '../ui/icons.tsx'
 import type { CardProps } from '../canvas/CardView.tsx'
+import { invalidateMountedLayout } from '../canvas/layout.ts'
+import { connectPreview } from '../canvas/dnd.ts'
+import { connectMode, isSelected } from '../state/ui.ts'
 import { clock, noteTick, postponeSettle, recentlyTicked, scheduleSettle, sortsDone } from '../state/todos.ts'
 
 type Content = Card<'todo'>['content']
@@ -18,7 +21,9 @@ onEndEdit((id) => {
   // Drop blank rows left over from typing, and let tasks ticked while editing
   // settle now that rows no longer hold an editor (folds into the edit's commit).
   const items = sortsDone(c) ? settleItems(kept) : kept
-  if (items.length !== c.content.items.length || items.some((i, n) => i !== c.content.items[n])) doc.transient(id, { content: { ...c.content, items } } as Partial<Card>)
+  if (items.length !== c.content.items.length || items.some((i, n) => i !== c.content.items[n])) {
+    editFields(id, { content: { ...c.content, items }, ...removedTaskFields(c, items) } as Partial<Card>)
+  }
 })
 
 const [cheer, setCheer] = createSignal<string | null>(null)
@@ -62,6 +67,23 @@ function glide(list: () => HTMLElement | undefined, order: () => string) {
   }, { defer: true }))
 }
 
+const dayFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+const rowResize = new ResizeObserver(invalidateMountedLayout)
+function PlanSummary(props: { card: Card<'todo'>; item: TodoItem }) {
+  const plan = () => taskPlan(props.card, props.item.id)
+  const day = (value: string) => dayFormatter.format(new Date(value + 'T00:00:00Z'))
+  const overdue = () => {
+    const date = new Date(clock())
+    const today = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
+    return !props.item.done && !!plan().due && plan().due! < today
+  }
+  return <Show when={plan().flagged || plan().due || plan().scheduled}><span class="task-plan-summary">
+    <Show when={plan().flagged}><strong>Flagged</strong></Show>
+    <Show when={plan().scheduled}>{value => <span>Scheduled {day(value())}</span>}</Show>
+    <Show when={plan().due}>{value => <span classList={{ overdue: overdue() }}>{overdue() ? 'Overdue' : 'Due'} {day(value())}</span>}</Show>
+  </span></Show>
+}
+
 export function TodoCard(props: CardProps<'todo'>) {
   const id = props.card.id
   const content = () => props.card.content
@@ -77,7 +99,16 @@ export function TodoCard(props: CardProps<'todo'>) {
     if (!sameOrder(items, settled)) doc.silent({ [id]: { content: { ...content(), items: settled } } as Partial<Card> })
   })
   const shown = () => (folded() ? content().items.filter((i) => !i.done || recentlyTicked(id, i.id)) : content().items)
+  const hasRowLinks = createMemo(() => doc.connectionsOn(props.card.boardId).some(c =>
+    (c.from === id && c.fromItemId) || (c.to === id && c.toItemId)))
+  // Two rows can exchange heights without resizing the checklist itself.
+  const observeRow = (el: HTMLLIElement) => createEffect(() => {
+    if (!hasRowLinks()) return
+    rowResize.observe(el)
+    onCleanup(() => rowResize.unobserve(el))
+  })
   let list: HTMLUListElement | undefined
+  createEffect(on(() => [props.editing, shown().map(i => i.id).join(',')], invalidateMountedLayout))
   glide(() => list, () => shown().map((i) => i.id).join())
 
   function toggle(item: TodoItem) {
@@ -112,24 +143,28 @@ export function TodoCard(props: CardProps<'todo'>) {
               <ul class="todo-list" ref={list}>
                 <For each={shown()}>
                   {(item) => (
-                    <li class="todo-item" classList={{ done: item.done }} data-item-id={item.id}>
+                    <li ref={observeRow} class="todo-item" classList={{ done: item.done, 'row-target': connectPreview()?.target?.id === id && connectPreview()?.target?.itemId === item.id }} data-item-id={item.id} data-row-id={item.id} tabIndex={connectMode() ? 0 : undefined} aria-label={connectMode() ? `Connect to ${item.text || 'task'}` : undefined}>
                       <input
                         type="checkbox"
                         class="todo-check"
                         data-nodrag
-                        disabled={props.readOnly}
+                        disabled={props.readOnly || !!connectMode()}
                         checked={item.done}
                         aria-label={item.text || 'task'}
                         onChange={() => toggle(item)}
                       />
                       <span class="todo-text">
                         {item.text}
+                        <PlanSummary card={props.card} item={item} />
                         <Show when={item.done && item.doneAt}>
                           <span class="todo-done-at" data-testid="todo-done-at">
                             {' '}done {doneLabel(item.doneAt!, clock())}
                           </span>
                         </Show>
                       </span>
+                      <Show when={!props.readOnly && isSelected(id) && !connectMode()}>
+                        <span class="task-connector" data-connect-handle="right" aria-hidden="true" />
+                      </Show>
                     </li>
                   )}
                 </For>
@@ -151,7 +186,7 @@ export function TodoCard(props: CardProps<'todo'>) {
             </>
           }
         >
-          <TodoEditor card={props.card} setContent={setContent} toggle={toggle} />
+          <TodoEditor card={props.card} setContent={setContent} toggle={toggle} observeRow={observeRow} />
         </Show>
         <Show when={cheer() === id}>
           <div class="cheer" data-testid="cheer" aria-live="polite">
@@ -169,9 +204,15 @@ function autosize(el: HTMLTextAreaElement) {
   el.style.height = `${el.scrollHeight}px`
 }
 
-function TodoEditor(props: { card: Card<'todo'>; setContent: (c: Content) => void; toggle: (i: TodoItem) => void }) {
+function TodoEditor(props: { card: Card<'todo'>; setContent: (c: Content) => void; toggle: (i: TodoItem) => void; observeRow: (el: HTMLLIElement) => void }) {
   let root!: HTMLDivElement
   const content = () => props.card.content
+  const [detailId, setDetailId] = createSignal<string | null>(null)
+  function detail(id: string, key: keyof TaskPlan, value: string | boolean | null) {
+    if (typeof value === 'string' && !calendarDay(value)) return
+    // Save the property on its own so ending a text edit cannot resend an old date.
+    doc.update({ [props.card.id]: { [taskField(id, key)]: value } })
+  }
 
   const focusItem = (itemId: string, atEnd = true) =>
     queueMicrotask(() => {
@@ -212,7 +253,8 @@ function TodoEditor(props: { card: Card<'todo'>; setContent: (c: Content) => voi
   function remove(itemId: string) {
     const items = content().items
     const idx = items.findIndex((i) => i.id === itemId)
-    props.setContent({ ...content(), items: items.filter((i) => i.id !== itemId) })
+    const kept = items.filter((i) => i.id !== itemId)
+    editFields(props.card.id, { content: { ...content(), items: kept }, ...removedTaskFields(props.card, kept) } as Partial<Card>)
     const prev = items[idx - 1]
     if (prev) focusItem(prev.id)
   }
@@ -263,6 +305,7 @@ function TodoEditor(props: { card: Card<'todo'>; setContent: (c: Content) => voi
     <div
       ref={root}
       class="todo-editing"
+      onFocusIn={e => { if (e.target.matches('.todo-title-input, .todo-input')) setDetailId(null) }}
       // Escape leaves editing from anywhere in the list, including a checkbox Chrome focused on click.
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -290,7 +333,7 @@ function TodoEditor(props: { card: Card<'todo'>; setContent: (c: Content) => voi
         {/* Index, not For: rows keep their textarea (and focus) while the item objects are replaced on each keystroke. */}
         <Index each={content().items}>
           {(item) => (
-            <li class="todo-item" classList={{ done: item().done }}>
+            <li ref={props.observeRow} class="todo-item todo-edit-row" classList={{ done: item().done }} data-row-id={item().id}>
               <input type="checkbox" class="todo-check" checked={item().done} aria-label={item().text || 'task'} onChange={() => props.toggle(item())} />
               <textarea
                 class="todo-input"
@@ -306,6 +349,14 @@ function TodoEditor(props: { card: Card<'todo'>; setContent: (c: Content) => voi
                 }}
                 onKeyDown={(e) => onKey(e, item())}
               />
+              <button type="button" class="task-details-toggle icon-btn" aria-label={`Task details for ${item().text || 'new task'}`} aria-expanded={detailId() === item().id} onClick={() => setDetailId(detailId() === item().id ? null : item().id)}><Icon name="more" size={16} /></button>
+              <Show when={detailId() === item().id}>
+                <div class="task-details">
+                  <label>Schedule<input type="date" value={taskPlan(props.card, item().id).scheduled ?? ''} onChange={e => detail(item().id, 'scheduled', e.currentTarget.value || null)} /></label>
+                  <label>Due<input type="date" value={taskPlan(props.card, item().id).due ?? ''} onChange={e => detail(item().id, 'due', e.currentTarget.value || null)} /></label>
+                  <label><input type="checkbox" checked={!!taskPlan(props.card, item().id).flagged} onChange={e => detail(item().id, 'flagged', e.currentTarget.checked || null)} /> Flag</label>
+                </div>
+              </Show>
             </li>
           )}
         </Index>

@@ -23,7 +23,10 @@ function solidPng([r, g, b], w = 16, h = 16) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
 }
 
+const convention = { id: 'good-dog-2027', name: 'Good Dog 2027', startDate: '2027-02-24', endDate: '2027-02-28', venue: 'Pack Hall', url: 'https://example.org/' }
 const PAGES = {
+  '/conventions/current.jsonl': JSON.stringify(convention) + '\n',
+  '/conventions/events/good-dog-2027.json': JSON.stringify(convention),
   '/og.html': `<!doctype html><html><head>
     <title>Fallback title</title>
     <meta property="og:title" content="Good Boy Supplies &amp; Treats">
