@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { freshBoard } from './helpers.ts'
-import { seedCards, tap, tapOn } from './touch.ts'
+import { fakeKeyboard, seedCards, tap, tapOn } from './touch.ts'
 
 // Phones: ticking chores with a thumb. Rows settle a beat after the last tap, so
 // quick taps down a list never land on a row that just moved.
@@ -23,6 +23,22 @@ async function tapGutter(page: Page, text: string) {
 test.beforeEach(async ({ page }) => {
   await freshBoard(page)
   await seedCards(page, [{ type: 'todo', x: 0, y: 0, w: 280, content: { title: 'Chores', items: ['Vacuum', 'Dishes', 'Laundry', 'Bins'].map((t) => ({ id: t.toLowerCase(), text: t, done: false })) } }])
+})
+
+test('task details stay open as the text keyboard gives way to a date picker', async ({ page }) => {
+  const card = list(page)
+  await tapOn(page, card.locator('.todo-title'))
+  await tapOn(page, card.getByText('Vacuum', { exact: true }))
+  await expect(card.getByTestId('todo-item-input').first()).toBeVisible()
+  await fakeKeyboard(page, true)
+  await card.getByRole('button', { name: 'Task details for Vacuum' }).tap()
+  const due = card.getByLabel('Due', { exact: true })
+  await expect(due).toBeVisible()
+  await fakeKeyboard(page, false)
+  await expect(due).toBeVisible()
+  await due.fill('2027-02-24')
+  await page.keyboard.press('Escape')
+  await expect(card.locator('[data-row-id="vacuum"]')).toContainText('2027')
 })
 
 test('quick taps down a list tick the rows under the finger, then they settle', async ({ page }) => {

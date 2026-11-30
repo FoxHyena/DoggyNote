@@ -22,12 +22,12 @@ It's designed to stay fast on big boards. The Mac app is a small native app (abo
 **On the board**
 - **Notes in Markdown** with live preview: headings, bold, lists, checklists and links render as you type.
 - **Tables** with typed columns (text, number, checkbox, date, tag and paw rating), bold, alignment and fills, one-off sort, paste from a spreadsheet, and a compact bar or phone dock for editing. Agents can read and propose them.
-- **To-do lists**, **columns** that cards snap into, and **boards inside boards** with icons and colours.
+- **To-do lists** with optional schedule dates, deadlines and flags per task, **columns** that cards snap into, and **boards inside boards** with icons and colours.
 - **Images**: paste, drop or upload. Several sizes are stored, so zoomed-out boards stay light.
 - **Chrome image clipper** (private test): hover an image on the web, choose a board, and save it to that board’s Inbox. Place it on the canvas later. [Install and build instructions](apps/extension/README.md).
 - **Links** unfurl into previews with title, description and image.
 - **Files** up to 50 MB (PDFs, docs, zips…). PDFs show their first page.
-- **Connectors** between cards, snapping to the middle of each side.
+- **Connectors** snap to a card edge or an individual checklist task.
 - **Dot grid and snap to grid** (⌘'): cards land on the grid when you move or resize them, with a trackpad tick in the Mac app.
 - **Colours**, multi-select, undo/redo, and **Buried bones** (trash) to dig things back up.
 - **Fetch** (⌘K) searches every board.
@@ -38,8 +38,9 @@ It's designed to stay fast on big boards. The Mac app is a small native app (abo
 - **Works offline.** Edits wait on your device and sync when you're back.
 - **Comment threads** on any card: replies, resolve/reopen, and edit or delete your own messages.
 - **View-only share links**: anyone can look, nobody can edit. Turn a link off at any time.
-- **Private personal boards**, with inherited access for nested boards. Share view or edit access by username, or send a seven-day editing invitation that requires sign-in. Link revocation removes access granted through that link.
+- **Private personal boards**, with inherited access for nested boards. Share view or edit access by username, or send a seven-day editing invitation that requires sign-in. Choose **Stop new joins** to close an invitation. People who joined keep their access until you remove them under **People with access**.
 - **Profile names** separate your visible name from your sign-in username. Set one in Account → Edit profile or during signup; names support spaces and emoji, and clearing one falls back to your username.
+- **Collaboration colour** in Account → Edit profile sets the avatar ring, cursor and Look here ping.
 - **Account invitations** from the admin People dashboard: single-use signup links, password recovery and session revocation. New accounts start with their own personal home.
 - **Quiet save status**: changes save locally and sync quickly without flashing on every edit. Open Save status for pending work, retry and recovery copies if board access changes.
 - **Agent connections**: a scoped, revocable [local MCP connector](docs/mcp-setup.md) lets agents read boards and propose changes. Preview, approve, reject or reverse their edits inside the app.
@@ -107,3 +108,7 @@ The Worker needs one secret, `ASSET_TOKEN_SECRET`, which signs image and file UR
 Movie and show cards use [TMDB](https://www.themoviedb.org). Make a free account, open Settings → API, and copy the **API Read Access Token**. Then run `pnpm --filter server exec wrangler secret put TMDB_TOKEN` and paste it. Without the token the app still works, and movie search says it isn't set up yet. Posters are copied into R2 when a title is picked, so boards, share links and exports don't depend on TMDB afterwards.
 
 The screenshots above come from a seeded demo board. To regenerate them, run `SHOTS=1 pnpm --filter web exec playwright test readme-shots --project=chromium`.
+
+### Convention cards
+
+Choose **Smart card → Conventions**, or paste a cons.fyi edition link onto a board. Pasting links works on a standard installation. Catalog search, edition snapshots and manual refresh use the public cons.fyi data feed. To enable them on an installation covered by the upstream data-use terms, set the Worker variable `CONS_FYI_CATALOG` to `enabled`. Saved details remain on the card when the provider is unavailable. [Data source and usage policy](https://github.com/consfyi/data#usage-policy)

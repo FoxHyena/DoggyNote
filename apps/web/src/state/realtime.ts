@@ -1,10 +1,12 @@
 import { createEffect, createMemo, createRoot, createSignal, on, onCleanup } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
 import * as Y from 'yjs'
+import { surfaces } from '@doggynote/theme'
+import { theme } from '../theme.ts'
 import { Awareness } from 'y-protocols/awareness'
-import { profileName, decodeUpdate, encodeUpdate, type LivePoint, type LivePresence, type LivePreview, type RoomEvent } from '@doggynote/core'
+import { PERSON_COLORS, isPersonColor, type PersonColor, profileName, decodeUpdate, encodeUpdate, type LivePoint, type LivePresence, type LivePreview, type RoomEvent } from '@doggynote/core'
 import { API_BASE, api } from './api.ts'
-import { user } from './session.ts'
+import { updateProfile, user } from './session.ts'
 import { canReadBoard } from './access.ts'
 import { boardId, camera, editingId, selection, setCamera, viewport } from './ui.ts'
 import * as doc from './doc.ts'
@@ -22,6 +24,11 @@ const setMembers = (next: LivePresence[]) => setRoom('members', reconcile(next.f
 function roomMembers(next: LivePresence[]) {
   for (const id of pastSessions) if (!next.some((m) => m.sessionId === id)) pastSessions.delete(id)
   setMembers(next)
+  const self = next.find(m => m.sessionId === selfSession())
+  const current = user()
+  if (current && self?.userId === current.id && self.personColor !== undefined && self.personColor !== (current.personColor ?? null)) {
+    updateProfile({ ...current, personColor: self.personColor })
+  }
 }
 export const [liveState, setLiveState] = createSignal<'connecting' | 'live' | 'offline'>('connecting')
 export const [selfSession, setSelfSession] = createSignal('')
@@ -33,14 +40,22 @@ export function sessionName(p: LivePresence) {
   const sessions = members().filter((m) => m.userId === p.userId).sort((a, b) => a.sessionId.localeCompare(b.sessionId))
   return `${profileName(p)}${sessions.length > 1 ? ` · device ${sessions.findIndex((m) => m.sessionId === p.sessionId) + 1}` : ''}`
 }
-export function personColor(id: string) {
+export function automaticColor(id: string): PersonColor {
   let hash = 0
   for (const ch of id) hash = ((hash * 31) + ch.charCodeAt(0)) | 0
-  return ['sky', 'ball', 'lilac', 'collar', 'gold', 'peach'][Math.abs(hash) % 6]!
+  return PERSON_COLORS[Math.abs(hash) % PERSON_COLORS.length]!
 }
+export function personColor(id: string, preference?: PersonColor | null): PersonColor {
+  const color = preference !== undefined ? preference : id === user()?.id ? user()?.personColor : members().find(m => m.userId === id)?.personColor
+  return isPersonColor(color) ? color : automaticColor(id)
+}
+// CodeMirror needs a concrete colour. Read the same palette as the CSS theme
+// without forcing a style calculation for each live presence frame.
+const caretTokens = { sky: 'personSky', ball: 'personBall', lilac: 'personLilac', collar: 'personCollar', gold: 'personGold', peach: 'personPeach' } as const
+const caretColor = (id: string, preference?: PersonColor | null) => surfaces[theme()][caretTokens[personColor(id, preference)]]
 export const initials = (name: string) => name.slice(0, 2).toUpperCase()
-export function personStyle(id: string) {
-  const color = personColor(id)
+export function personStyle(id: string, preference?: PersonColor | null) {
+  const color = personColor(id, preference)
   return { '--person-color': `var(--dn-person-${color})`, '--person-ink': 'var(--dn-person-ink)' }
 }
 // Keep the mouse in window coordinates: a camera move changes the board point
@@ -86,7 +101,7 @@ export function pingAt(point?: LivePoint) {
 export function noteAwareness(id: string) {
   const a = new Awareness(doc.noteDoc(id))
   awareness.set(id, a)
-  const color = getComputedStyle(document.documentElement).getPropertyValue(`--dn-person-${personColor(user()?.id ?? '')}`).trim()
+  const color = caretColor(user()?.id ?? '')
   a.setLocalStateField('user', { name: user() ? profileName(user()!) : '', color, colorLight: color + '33' })
   const changed = (_changes: unknown, origin: unknown) => {
     if (origin === 'remote') return
@@ -101,7 +116,11 @@ export function noteAwareness(id: string) {
 export function updateAwareness() {
   for (const [id, a] of awareness) {
     const local = a.getLocalState()?.user
-    if (local && user() && local.name !== profileName(user()!)) a.setLocalStateField('user', { ...local, name: profileName(user()!) })
+    const me = user()
+    if (local && me) {
+      const color = caretColor(me.id, me.personColor)
+      if (local.name !== profileName(me) || local.color !== color) a.setLocalStateField('user', { ...local, name: profileName(me), color, colorLight: color + '33' })
+    }
     if (doc.isNoteComposing(id)) continue
     const states = a.getStates()
     const removed = [...states.keys()].filter((client) => client !== a.clientID)
@@ -110,7 +129,7 @@ export function updateAwareness() {
     for (const m of peers()) {
       if (m.editing !== id || !m.caret) continue
       while (client === a.clientID) client++
-      const color = getComputedStyle(document.documentElement).getPropertyValue(`--dn-person-${personColor(m.userId)}`).trim()
+      const color = caretColor(m.userId, m.personColor)
       try { states.set(client++, { user: { name: sessionName(m), color, colorLight: color + '33' }, cursor: { anchor: Y.decodeRelativePosition(decodeUpdate(m.caret.anchor)), head: Y.decodeRelativePosition(decodeUpdate(m.caret.head)) } }) } catch { /* A malformed caret cannot break editing. */ }
     }
     a.emit('change', [{ added: [], updated: [...states.keys()].filter((id) => id !== a.clientID), removed }, 'remote'])
@@ -199,7 +218,7 @@ export function installRealtime() {
       for (const p of doc.pendingOutbox()) if ('x' in p.patch || 'y' in p.patch || 'w' in p.patch || 'h' in p.patch) previews.delete(p.id)
       schedulePresence()
     })
-    createEffect(on(() => user()?.displayName, () => { updateAwareness(); schedulePresence() }))
+    createEffect(on([theme, () => user()?.displayName, () => user()?.personColor], () => { updateAwareness(); schedulePresence() }))
     const heartbeat = setInterval(schedulePresence, 10_000)
     window.addEventListener('pointermove', move); window.addEventListener('pointerdown', manual, true); window.addEventListener('wheel', manual, true); window.addEventListener('keydown', key, true)
     window.addEventListener('pointerup', finishGesture); window.addEventListener('pointercancel', finishGesture)

@@ -47,3 +47,37 @@ for (const theme of ['dark', 'light']) {
     await expect(page.locator(`[data-connection-id="${connection}"]`)).toHaveCount(1)
   })
 }
+
+test('different checklist rows hold independent arrows from the same card', async ({ page }) => {
+  await freshBoard(page)
+  await seedCards(page, [
+    note('Source for tasks', 0, 0),
+    { type: 'todo', x: 350, y: 0, content: { title: 'Arrangements', items: [
+      { id: 'a', text: 'Hotel', done: false }, { id: 'b', text: 'Travel', done: false },
+    ] } },
+  ])
+  for (const id of ['a', 'b']) {
+    await page.getByTestId('tool-line').click()
+    await cardByText(page, 'Source for tasks').click()
+    await page.locator(`[data-row-id="${id}"]`).focus()
+    await page.keyboard.press('Enter')
+  }
+  const ends = page.getByTestId('connection-end').locator('.conn-line')
+  await expect(ends).toHaveCount(2)
+  expect(await ends.nth(0).getAttribute('d')).not.toEqual(await ends.nth(1).getAttribute('d'))
+
+  // Opening the same detail controls on a different row preserves the card's
+  // height while moving both row midpoints. Follow the first row through it.
+  const list = cardByText(page, 'Arrangements')
+  await list.locator('.todo-title').dblclick()
+  const alignError = () => ends.first().evaluate(el => {
+    const path = el as SVGPathElement
+    const tip = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()!)
+    const row = document.querySelector('[data-row-id="a"]')!.getBoundingClientRect()
+    return Math.abs(tip.y - row.top - row.height / 2)
+  })
+  await page.getByRole('button', { name: 'Task details for Hotel' }).click()
+  await expect.poll(alignError).toBeLessThan(2)
+  await page.getByRole('button', { name: 'Task details for Travel' }).click()
+  await expect.poll(alignError).toBeLessThan(2)
+})

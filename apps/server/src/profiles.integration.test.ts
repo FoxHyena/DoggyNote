@@ -53,9 +53,12 @@ it('saves, clears and isolates profile changes and returns names on cookie and b
     for (const body of [null, [], {}, { displayName: 1 }, { displayName: {} }, { displayName: 'x'.repeat(65) }, { displayName: 'two\nlines' }]) {
       expect((await f.request('/me/profile', 'PATCH', body)).status).toBe(400)
     }
+    expect((await f.request('/me/profile', 'PATCH', { personColor: 'invalid' })).status).toBe(400)
+    const coloured = await f.request('/me/profile', 'PATCH', { personColor: 'lilac' })
+    expect((await coloured.json()).user).toMatchObject({ personColor: 'lilac', displayName: null })
     const saved = await f.request('/me/profile', 'PATCH', { displayName: '  Oreo 🐺  ', id: 'fido', username: 'changed', isAdmin: true })
     expect(saved.headers.get('cache-control')).toBe('no-store')
-    expect((await saved.json()).user).toMatchObject({ id: 'rex', username: 'rex', displayName: 'Oreo 🐺', isAdmin: false, avatarId: null })
+    expect((await saved.json()).user).toMatchObject({ id: 'rex', username: 'rex', displayName: 'Oreo 🐺', personColor: 'lilac', isAdmin: false, avatarId: null })
     expect((await (await f.request('/me')).json()).user.displayName).toBe('Oreo 🐺')
     expect((await (await f.request('/me', 'GET', undefined, 'fido')).json()).user.displayName).toBeNull()
     expect((await f.request('/me/profile', 'PATCH', { displayName: 'Oreo 🐺' }, 'fido')).status).toBe(200)

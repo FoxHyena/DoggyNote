@@ -1,5 +1,5 @@
 import { Show } from 'solid-js'
-import { clearDone, settleItems, type Card } from '@doggynote/core'
+import { clearDone, removedTaskFields, settleItems, type Card } from '@doggynote/core'
 import * as doc from '../state/doc.ts'
 import { showToast } from '../state/toast.ts'
 import { editingId, endEdit } from '../state/ui.ts'
@@ -23,13 +23,14 @@ export function TodoMenuItems(props: { card: Card<'todo'>; close: () => void }) 
     // Folding or clearing while typing in the list: finish typing first, so the
     // change shows at once and ⌘Z undoes it.
     if (finishTyping && editingId() === props.card.id) endEdit()
-    doc.update({ [props.card.id]: { content: { ...content(), ...next } } as Partial<Card> })
+    doc.update({ [props.card.id]: { content: { ...content(), ...next }, ...(next.items && removedTaskFields(props.card, next.items)) } as Partial<Card> })
   }
   // Turning sorting on tidies the list in the same step.
   const toggleSort = () => set(sorting() ? { sortDone: false } : { sortDone: true, items: settleItems(content().items) })
   const clear = () => {
+    if (editingId() === props.card.id) endEdit()
     const n = done()
-    set({ items: clearDone(content().items) }, true)
+    set({ items: clearDone(content().items) })
     showToast(`Cleared ${n} done ${n === 1 ? 'task' : 'tasks'}`, 5000, { label: 'Undo', run: () => doc.undo() })
   }
   const check = (on: boolean) => <span class="menu-check" aria-hidden="true"><Show when={on}><Icon size={16} name="check" /></Show></span>

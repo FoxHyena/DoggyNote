@@ -9,7 +9,7 @@ import { loadAccess, type Access } from './access.ts'
 import { deniedChanges, ownerFor, deletedCommentOwner, stampComment } from './sync.ts'
 import { checkPositionLocks, positionWriteGuards } from './position.ts'
 import { checkAreaRemovals } from './areas.ts'
-import { LABEL_FIELD, TABLE_FIELD, fromAgentTable, tableLimitError, toAgentTable } from '@doggynote/core'
+import { LABEL_FIELD, TASK_FIELD, taskPlan, taskField, TABLE_FIELD, fromAgentTable, tableLimitError, toAgentTable } from '@doggynote/core'
 
 // Agents don't handle labels yet: they never see label fields, and a whole-object
 // replacement keeps the ones already there.
@@ -17,6 +17,13 @@ const labelFields = (o: object) => Object.fromEntries(Object.entries(o).filter((
 /** Labels and sync membership stay app-only: agents neither read nor write them. Tables read as the agent shape. */
 const withoutLabels = <T extends object>(o: T): T => {
   const clean = Object.fromEntries(Object.entries(o).filter(([key]) => !LABEL_FIELD.test(key) && key !== 'syncId')) as T
+  const card = clean as unknown as AgentObject
+  if (card.kind === 'card' && card.type === 'todo') {
+    const plain = Object.fromEntries(Object.entries(card).filter(([key]) => !TASK_FIELD.test(key)))
+    const items = Array.isArray(card.content?.items) ? card.content.items.filter(item => typeof item?.id === 'string') : []
+    const planning = Object.fromEntries(items.map(i => [i.id, taskPlan(card, i.id)] as const).filter(([, plan]) => Object.keys(plan).length))
+    return { ...plain, ...(Object.keys(planning).length && { planning }) } as T
+  }
   return isTable(clean) ? agentTable(clean) as T : clean
 }
 const isTable = (o: object): o is AgentObject & { kind: 'card'; type: 'table' } => (o as { kind?: string }).kind === 'card' && (o as { type?: string }).type === 'table'
@@ -106,6 +113,16 @@ export async function prepareAgentChanges(db: D1Database, access: Access, creden
       after = { ...(previous ? labelFields(previous.object) : {}), ...structuredClone(operation.object) } as AgentObject
       // A table arrives as columns and rows; it is stored (and proposed) as its flat fields, so approving,
       // rebasing, reversing and comparing work as for any card. Fields the agent left out are gone.
+      if (after.kind === 'card' && after.type === 'todo') {
+        const { planning, ...todo } = after
+        const fields: Record<string, unknown> = {}
+        for (const item of todo.content.items) {
+          const plan = planning ? planning[item.id] : previous && taskPlan(previous.object, item.id)
+          if (!plan) continue
+          for (const key of ['scheduled', 'due', 'flagged'] as const) if (plan[key] != null) fields[taskField(item.id, key)] = plan[key]
+        }
+        after = { ...todo, ...fields }
+      }
       if (isTable(after)) {
         const flat = fromAgentTable(after.content, previous && isTable(previous.object) ? previous.object : undefined)
         if (!flat.ok) error(flat.error)

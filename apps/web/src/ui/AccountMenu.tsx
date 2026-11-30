@@ -116,7 +116,7 @@ export function AccountMenu(props: ThemeToggleProps) {
           }
         }}
       >
-        <Show when={user()?.avatarId} fallback={<Icon name="user" />}><Avatar userId={user()!.id} name={profileName(user()!)} avatarId={user()?.avatarId} class="account-trigger-avatar" /></Show>
+        <Show when={user()?.avatarId || user()?.personColor} fallback={<Icon name="user" />}><Avatar userId={user()!.id} name={profileName(user()!)} avatarId={user()?.avatarId} class="account-trigger-avatar" /></Show>
       </button>
       <Show when={open()}>
         <div ref={menu} id={menuId} class="menu nav-menu account-popover" role="dialog" aria-label="Account"><SheetGrip onDismiss={() => close(true)} />

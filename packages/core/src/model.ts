@@ -39,7 +39,7 @@ export type CardContent = {
   board: { boardId: Id }
   /** `sizes` lists stored renditions; images from before the 640 px tier have none (thumb/medium/full). */
   image: { assetId: Id; width: number; height: number; caption?: string; sizes?: ('thumb' | 'small' | 'medium' | 'full')[]; source?: import('./clipper.ts').ImageSource }
-  link: { url: string; title?: string; description?: string; image?: string; siteName?: string; status?: 'pending' | 'ok' | 'error' }
+  link: { url: string; edition?: import('./smartCard.ts').ConventionEdition; checkedAt?: number; title?: string; description?: string; image?: string; siteName?: string; status?: 'pending' | 'ok' | 'error' }
   column: { title: string }
   area: { title: string }
   /**
@@ -161,6 +161,8 @@ export type Connection = Base & {
   from: Id
   to: Id
   /** Side each end is pinned to. Missing means "facing sides", recomputed as cards move. */
+  fromItemId?: Id | null
+  toItemId?: Id | null
   fromSide?: Side | null
   toSide?: Side | null
   arrow: 'end' | 'none'

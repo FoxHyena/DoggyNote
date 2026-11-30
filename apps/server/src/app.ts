@@ -12,6 +12,7 @@ import { chats } from './chats.ts'
 import { accessRoutes } from './access.ts'
 import { desktop } from './desktop.ts'
 import { isFetchableUrl, proxyImage, unfurl } from './unfurl.ts'
+import { conventions } from './conventions.ts'
 import { movies } from './movies.ts'
 import { realtime } from './realtime.ts'
 import { clipper } from './clipper.ts'
@@ -105,6 +106,7 @@ authed.route('/', sync)
 authed.route('/', stickers)
 authed.route('/', boardPreferences)
 authed.route('/', movies)
+authed.route('/', conventions)
 authed.get('/unfurl', async (c) => {
   const target = isFetchableUrl(c.req.query('url') ?? '')
   if (!target) return c.json({ error: 'Only http(s) links can be previewed' }, 400)

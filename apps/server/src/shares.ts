@@ -5,6 +5,7 @@ import { requireUser } from './auth.ts'
 import { randomToken } from './crypto.ts'
 import { bumpAccess, isToyboxTree, loadAccess } from './access.ts'
 import { publicChatCard } from '@doggynote/core/chat'
+import { withoutOrphanTaskFields } from '@doggynote/core'
 
 type Obj = { id: string; kind: string; cardId?: string; from?: string; to?: string; boardId?: string; parentId?: string | null; type?: string; content?: { boardId?: string }; deletedAt?: number | null; purged?: boolean }
 type ShareRow = { token: string; board_id: string; include_children: number; permission: 'view' | 'edit'; created_by: string; created_at: number; revoked_at: number | null; expires_at: number | null; allow_signup: number; scope_version: number }
@@ -18,7 +19,7 @@ export const shares = new Hono<AppEnv>()
 const wire = (s: ShareRow) => ({ token: s.token, boardId: s.board_id, includeChildren: !!s.include_children, permission: s.permission, createdAt: s.created_at, expiresAt: s.expires_at, allowSignup: !!s.allow_signup, scopeVersion: s.scope_version ?? 0 })
 
 async function permittedLink(db: D1Database, token: string, signup = false): Promise<ShareRow | null> {
-  const s = await db.prepare("SELECT * FROM shares WHERE token=?1 AND permission='edit' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?2)").bind(token, Date.now()).first<ShareRow>()
+  const s = await db.prepare("SELECT * FROM shares WHERE token=?1 AND permission='edit' AND closed_at IS NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?2)").bind(token, Date.now()).first<ShareRow>()
   if (!s || (signup && !s.allow_signup)) return null
   const creator = await db.prepare('SELECT id, is_admin FROM users WHERE id=?1').bind(s.created_by).first<{ id: string; is_admin: number }>()
   if (!creator) return null
@@ -36,7 +37,7 @@ export async function boardSignupStatements(db: D1Database, token: string, userI
   return [grantStatement(db, s.board_id, userId, 'edit', s.created_by, token, !!s.include_children), bumpAccess(db)]
 }
 function grantStatement(db: D1Database, boardId: string, userId: string, permission: 'view' | 'edit', creator: string, source: string | null, includeChildren = true) {
-  return db.prepare('INSERT INTO board_grants (id,board_id,user_id,permission,source_token,created_by,created_at,include_children) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)').bind(crypto.randomUUID(), boardId, userId, permission, source, creator, Date.now(), includeChildren ? 1 : 0)
+  return db.prepare('INSERT INTO board_grants (id,board_id,user_id,permission,source_token,created_by,created_at,include_children) SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE ?5 IS NULL OR NOT EXISTS (SELECT 1 FROM board_grants WHERE user_id=?3 AND source_token=?5)').bind(crypto.randomUUID(), boardId, userId, permission, source, creator, Date.now(), includeChildren ? 1 : 0)
 }
 
 shares.get('/shares', requireUser, async (c) => {
@@ -46,7 +47,7 @@ shares.get('/shares', requireUser, async (c) => {
   const a = await loadAccess(c.env.DB, c.get('user'))
   if (!a.canManage(boardId)) return c.json({ error: 'Only the owner or an admin can manage sharing' }, 403)
   const [{ results: links }, { results: grants }] = await Promise.all([
-    c.env.DB.prepare('SELECT * FROM shares WHERE board_id=?1 AND revoked_at IS NULL ORDER BY created_at DESC').bind(boardId).all<ShareRow>(),
+    c.env.DB.prepare('SELECT * FROM shares WHERE board_id=?1 AND revoked_at IS NULL AND closed_at IS NULL ORDER BY created_at DESC').bind(boardId).all<ShareRow>(),
     c.env.DB.prepare('SELECT g.id,g.user_id,u.username,u.display_name,g.permission,g.source_token,g.created_at FROM board_grants g JOIN users u ON u.id=g.user_id LEFT JOIN shares s ON s.token=g.source_token WHERE g.board_id=?1 AND g.revoked_at IS NULL AND (g.source_token IS NULL OR s.revoked_at IS NULL) ORDER BY u.username').bind(boardId).all<{ id: string; user_id: string; username: string; display_name: string | null; permission: string; source_token: string | null; created_at: number }>(),
   ])
   return c.json({ shares: links.map(wire), members: grants.map((g) => ({ id: g.id, userId: g.user_id, username: g.username, displayName: g.display_name, permission: g.permission, viaLink: !!g.source_token, createdAt: g.created_at })), ownerId: a.boards.get(boardId)?.ownerId ?? null, legacy: a.boards.get(boardId)?.legacy ?? false })
@@ -67,14 +68,23 @@ shares.post('/shares', requireUser, async (c) => {
   await c.env.DB.prepare('INSERT INTO shares (token,board_id,include_children,created_by,created_at,permission,expires_at,allow_signup,scope_version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,1)').bind(token, boardId, body.includeChildren !== false ? 1 : 0, c.get('user').id, now, permission, expiresAt, permission === 'edit' && body.allowSignup === true ? 1 : 0).run()
   return c.json({ share: { token, boardId, includeChildren: body.includeChildren !== false, permission, createdAt: now, expiresAt, allowSignup: permission === 'edit' && body.allowSignup === true, scopeVersion: 1 } }, 201)
 })
+shares.post('/shares/:token/close', requireUser, async (c) => {
+  const token = c.req.param('token')
+  const s = await c.env.DB.prepare("SELECT board_id FROM shares WHERE token=?1 AND permission='edit'").bind(token).first<{ board_id: string }>()
+  if (!s) return c.json({ error: 'Invitation not found' }, 404)
+  const a = await loadAccess(c.env.DB, c.get('user'))
+  if (!a.canManage(s.board_id)) return c.json({ error: 'Only the owner can manage invitations' }, 403)
+  await c.env.DB.prepare('UPDATE shares SET closed_at=?1 WHERE token=?2 AND closed_at IS NULL AND revoked_at IS NULL').bind(Date.now(), token).run()
+  return c.json({ ok: true })
+})
 shares.delete('/shares/:token', requireUser, async (c) => {
   const s = await c.env.DB.prepare('SELECT * FROM shares WHERE token=?1').bind(c.req.param('token')).first<ShareRow>()
   if (!s) return c.json({ error: 'Link not found' }, 404)
   const a = await loadAccess(c.env.DB, c.get('user'))
   if (!a.canManage(s.board_id)) return c.json({ error: 'Only the owner or an admin can manage sharing' }, 403)
   await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE shares SET revoked_at=?1 WHERE token=?2 AND revoked_at IS NULL').bind(Date.now(), s.token),
-    c.env.DB.prepare('UPDATE board_grants SET revoked_at=?1 WHERE source_token=?2 AND revoked_at IS NULL').bind(Date.now(), s.token), bumpAccess(c.env.DB),
+    c.env.DB.prepare('UPDATE shares SET revoked_at=?1 WHERE token=?2 AND revoked_at IS NULL AND closed_at IS NULL').bind(Date.now(), s.token),
+    c.env.DB.prepare('UPDATE board_grants SET revoked_at=?1 WHERE source_token=?2 AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM shares WHERE token=?2 AND closed_at IS NULL)').bind(Date.now(), s.token), bumpAccess(c.env.DB),
   ])
   return c.json({ ok: true })
 })
@@ -101,11 +111,29 @@ shares.delete('/boards/:boardId/members/:grantId', requireUser, async (c) => {
   await c.env.DB.batch([c.env.DB.prepare('UPDATE board_grants SET revoked_at=?1 WHERE id=?2 AND board_id=?3').bind(Date.now(), c.req.param('grantId'), boardId), bumpAccess(c.env.DB)])
   return c.json({ ok: true })
 })
+shares.delete('/boards/:boardId/people/:userId', requireUser, async (c) => {
+  const { boardId, userId } = c.req.param()
+  const a = await loadAccess(c.env.DB, c.get('user'))
+  if (!a.canManage(boardId)) return c.json({ error: 'Only the owner can manage members' }, 403)
+  await c.env.DB.batch([c.env.DB.prepare('UPDATE board_grants SET revoked_at=?1 WHERE board_id=?2 AND user_id=?3 AND revoked_at IS NULL').bind(Date.now(), boardId, userId), bumpAccess(c.env.DB)])
+  return c.json({ ok: true })
+})
 shares.post('/shares/:token/accept', requireUser, async (c) => {
   const s = await permittedLink(c.env.DB, c.req.param('token'))
   if (!s) return c.json({ error: 'This invitation expired or was turned off' }, 404)
-  const existing = await c.env.DB.prepare('SELECT 1 FROM board_grants WHERE user_id=?1 AND source_token=?2 AND revoked_at IS NULL').bind(c.get('user').id, s.token).first()
-  if (!existing) await c.env.DB.batch([grantStatement(c.env.DB, s.board_id, c.get('user').id, 'edit', s.created_by, s.token, !!s.include_children), bumpAccess(c.env.DB)])
+  const userId = c.get('user').id
+  const membership = c.env.DB.prepare('SELECT revoked_at FROM board_grants WHERE user_id=?1 AND source_token=?2 ORDER BY revoked_at IS NULL DESC LIMIT 1').bind(userId, s.token)
+  let grant = await membership.first<{ revoked_at: number | null }>()
+  if (!grant) {
+    try {
+      await c.env.DB.batch([grantStatement(c.env.DB, s.board_id, userId, 'edit', s.created_by, s.token, !!s.include_children), bumpAccess(c.env.DB)])
+    } catch (e) {
+      if (String(e).includes('Board invitation is unavailable')) return c.json({ error: 'Invitation is closed' }, 410)
+      throw e
+    }
+    grant = await membership.first<{ revoked_at: number | null }>()
+  }
+  if (!grant || grant.revoked_at !== null) return c.json({ error: 'Ask the board owner for a new invitation.' }, 403)
   return c.json({ boardId: s.board_id })
 })
 
@@ -191,5 +219,5 @@ shares.get('/share/:token', async (c) => {
   }
   const res = await resolveShare(c.env.DB, c.req.param('token'))
   if (!res) return c.json({ error: 'This link has been turned off or expired' }, 404)
-  return c.json({ permission: 'view', rootBoardId: res.root.id, sharedBoards: [...res.sharedBoards], objects: res.objects.map((o) => publicChatCard(o)), profiles: await commentProfiles(c.env.DB, res.objects) })
+  return c.json({ permission: 'view', rootBoardId: res.root.id, sharedBoards: [...res.sharedBoards], objects: res.objects.map((o) => publicChatCard(withoutOrphanTaskFields(o))), profiles: await commentProfiles(c.env.DB, res.objects) })
 })

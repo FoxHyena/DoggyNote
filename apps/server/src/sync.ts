@@ -8,7 +8,7 @@ import { checkPositionLocks, dropLockedLayout, positionWriteGuards } from './pos
 import { checkAreaRemovals } from './areas.ts'
 import { notifyRooms } from './realtime.ts'
 import { planSyncedNotes } from './synced.ts'
-import { profileName, CARD_TYPES, LABEL_FIELD, TABLE_FIELD, tableLimitError, validTableField, withoutTableTombstones, isBoardInkSize, isSketchContent, isSketchPaper, isSketchTitle, validLabelField, decodeUpdate, encodeUpdate, normalizeSwatchHex, noteDocument, noteMarkdown, noteState, replaceText, type Card } from '@doggynote/core'
+import { profileName, CARD_TYPES, LABEL_FIELD, TASK_FIELD, calendarDay, TABLE_FIELD, tableLimitError, validTableField, withoutTableTombstones, isBoardInkSize, isSketchContent, isSketchPaper, isSketchTitle, validLabelField, decodeUpdate, encodeUpdate, normalizeSwatchHex, noteDocument, noteMarkdown, noteState, replaceText, type Card } from '@doggynote/core'
 import * as Y from 'yjs'
 
 // Push: field patches, merged per top-level field (last write to arrive wins).
@@ -48,9 +48,10 @@ export function parseChanges(body: unknown): IncomingChange[] | string {
     seen.add(id)
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return `bad patch for ${id}`
     const keys = Object.keys(patch)
-    if (!keys.length || keys.length > MAX_PATCH_KEYS || keys.filter((k) => !TABLE_FIELD.test(k)).length > MAX_KEYS || !keys.every((k) => KEY.test(k))) return `bad keys for ${id}`
+    if (!keys.length || keys.length > MAX_PATCH_KEYS || keys.filter((k) => !TABLE_FIELD.test(k) && !TASK_FIELD.test(k)).length > MAX_KEYS || !keys.every((k) => KEY.test(k) || TASK_FIELD.test(k))) return `bad keys for ${id}`
     const p = patch as Record<string, unknown>
     for (const key of keys) {
+      if (TASK_FIELD.test(key) && p[key] !== null && !(key.startsWith('taskFlag_') ? typeof p[key] === 'boolean' : calendarDay(p[key]))) return `bad task detail for ${id}`
       const label = LABEL_FIELD.exec(key)
       if (label && !validLabelField(label[1] === 'label' ? 'card' : 'board', key, p[key])) return `bad label field for ${id}`
       if (TABLE_FIELD.test(key) && !validTableField(key, p[key])) return `bad table field for ${id}`
@@ -82,8 +83,8 @@ export type Statement = { sql: string; args: unknown[] }
  */
 export function upsertSql(patch: Record<string, unknown>): Statement & { more: Statement[] } {
   const keys = Object.keys(patch).filter((k) => k !== 'id')
-  for (const k of keys) if (!KEY.test(k)) throw new Error('bad key')
-  const removed = (k: string) => patch[k] == null && TABLE_FIELD.test(k)
+  for (const k of keys) if (!KEY.test(k) && !TASK_FIELD.test(k)) throw new Error('bad key')
+  const removed = (k: string) => patch[k] == null && (TABLE_FIELD.test(k) || TASK_FIELD.test(k))
   const sets = keys.filter((k) => !removed(k))
   const removes = keys.filter(removed)
   const expr = (base: string, set: string[], remove: string[], first: number) => {
@@ -363,6 +364,7 @@ export async function deniedChanges(db: D1Database, access: Access, userId: stri
     if ('ownerId' in patch || 'owner_id' in patch || 'legacy' in patch) ok = false
     // Table fields belong to table cards only, and each must be well formed.
     for (const key of Object.keys(patch)) if (TABLE_FIELD.test(key) && (o.kind !== 'card' || o.type !== 'table' || !validTableField(key, patch[key]))) ok = false
+    if (Object.keys(patch).some(k => TASK_FIELD.test(k)) && (o.kind !== 'card' || o.type !== 'todo')) ok = false
     // Label names and colours live on boards, memberships on cards.
     for (const key of Object.keys(patch)) if (LABEL_FIELD.test(key) && !validLabelField(o.kind, key, patch[key])) ok = false
     if (id.startsWith('home:') && (!prev || ('parentId' in patch && (patch.parentId ?? null) !== (prev.data.parentId ?? null)) || patch.deletedAt || patch.purged)) ok = false

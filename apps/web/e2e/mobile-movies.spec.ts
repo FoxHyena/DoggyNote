@@ -10,7 +10,8 @@ test.beforeEach(async ({ page }) => {
 
 test('add a show from the dock, pick it, and mark it watched', async ({ page }) => {
   await page.getByTestId('dock-add').tap()
-  await page.getByTestId('add-movie').tap()
+  await page.getByTestId('add-smart').tap()
+  await page.getByRole('button', { name: 'Movies & TV' }).tap()
   const search = page.getByTestId('movie-search')
   // Focused in the same tap, so the keyboard comes up.
   await expect(search).toBeFocused()

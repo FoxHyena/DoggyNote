@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { accessGuard, loadAccess } from './access.ts'
 import { deniedChanges } from './sync.ts'
-import { resolveShare } from './shares.ts'
+import { boardSignupStatements, resolveShare, shares } from './shares.ts'
 
 /** Execute the production migrations and authorization SQL on actual SQLite. */
 function fixture() {
@@ -23,6 +23,7 @@ function fixture() {
   board('toybox:old', null)
   sql.exec(readFileSync(new URL('../migrations/0005_access.sql', import.meta.url), 'utf8'))
   sql.exec(readFileSync(new URL('../migrations/0008_view_scope.sql', import.meta.url), 'utf8'))
+  sql.exec(readFileSync(new URL('../migrations/0023_close_invitations.sql', import.meta.url), 'utf8'))
   initialized = true
   sql.exec("INSERT INTO users VALUES ('new','new','hash',0,2); INSERT INTO users VALUES ('guest','guest','hash',0,3)")
   board('private', null, 'new')
@@ -198,6 +199,20 @@ describe('private-board migration and authorization', () => {
       expect(rootOnly?.objects.find((o) => o.id === 'inner')).toMatchObject({ title: 'Board' })
     } finally { sql.close() }
   })
+  it('publishes only the planning fields of rows still present after a legacy edit', async () => {
+    const { sql, db } = fixture()
+    try {
+      sql.exec("INSERT INTO shares(token,board_id,created_by,created_at,scope_version) VALUES ('public','private','new',1,1)")
+      const card = { id: 'list', kind: 'card', type: 'todo', boardId: 'private', content: { title: 'Travel', items: [{ id: 'pack', text: 'Pack', done: false }] }, taskDue_pack: '2027-02-24', taskDue_book: '2027-01-04' }
+      sql.prepare("INSERT INTO objects(id,kind,board_id,data,seq,updated_at) VALUES ('list','card','private',?,1,1)").run(JSON.stringify(card))
+      const response = await shares.request('/share/public', {}, { DB: db })
+      expect(response.status).toBe(200)
+      const body = await response.json() as { objects: Record<string, unknown>[] }
+      const published = body.objects.find(o => o.id === 'list')
+      expect(published).toHaveProperty('taskDue_pack', '2027-02-24')
+      expect(published).not.toHaveProperty('taskDue_book')
+    } finally { sql.close() }
+  })
   it('gives admins no reach into boards other people own, only ownerless ones', async () => {
     const { sql, db, board } = fixture()
     try {
@@ -248,6 +263,27 @@ describe('private-board migration and authorization', () => {
       expect(legacy?.objects.some((o) => o.id === 'ref-alice')).toBe(false)
     } finally { sql.close() }
   })
+  it('keeps existing grants and rolls back signup when an invitation closes after validation', async () => {
+    const { sql, db, grant } = fixture()
+    try {
+      sql.exec("INSERT INTO shares(token,board_id,permission,created_by,created_at,allow_signup) VALUES ('join','private','edit','new',1,1)")
+      grant('joined', false, 'join')
+      const pending = await boardSignupStatements(db, 'join', 'racing')
+      sql.exec("UPDATE shares SET closed_at=1 WHERE token='join'")
+      const access = await loadAccess(db, { id: 'guest', isAdmin: false })
+      expect(access.canEdit('private')).toBe(true)
+      expect(access.canRead('inner')).toBe(false)
+      expect(() => grant('late', true, 'join')).toThrow('Board invitation is unavailable')
+      sql.exec('BEGIN')
+      try {
+        sql.exec("INSERT INTO users VALUES ('racing','racing','hash',0,5)")
+        await expect(pending[0]!.run()).rejects.toThrow('Board invitation is unavailable')
+      } finally { sql.exec('ROLLBACK') }
+      expect(sql.prepare("SELECT 1 FROM users WHERE id='racing'").get()).toBeUndefined()
+      await expect(boardSignupStatements(db, 'join', 'newcomer')).rejects.toThrow('Board invitation is unavailable')
+    } finally { sql.close() }
+  })
+
   it('atomically refuses revoked/expired link redemption and stale authorized writes', async () => {
     const { sql, db, grant } = fixture()
     try {

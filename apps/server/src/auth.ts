@@ -1,4 +1,4 @@
-import { normalizeDisplayName } from '@doggynote/core'
+import { isPersonColor, normalizeDisplayName } from '@doggynote/core'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { AppEnv, User } from './env.ts'
@@ -8,9 +8,9 @@ export const SESSION_COOKIE = 'dn_session'
 const SESSION_DAYS = 90
 const DAY = 86_400_000
 
-type UserRow = { id: string; username: string; display_name?: string | null; pw_hash: string; is_admin: number; avatar_id?: string | null }
+type UserRow = { id: string; username: string; display_name?: string | null; pw_hash: string; is_admin: number; avatar_id?: string | null; person_color?: User['personColor'] }
 
-const toUser = (r: { id: string; username: string; display_name?: string | null; is_admin: number; avatar_id?: string | null }): User => ({ id: r.id, username: r.username, displayName: r.display_name ?? null, isAdmin: !!r.is_admin, avatarId: r.avatar_id ?? null })
+const toUser = (r: { id: string; username: string; display_name?: string | null; is_admin: number; avatar_id?: string | null; person_color?: User['personColor'] }): User => ({ id: r.id, username: r.username, displayName: r.display_name ?? null, isAdmin: !!r.is_admin, avatarId: r.avatar_id ?? null, personColor: r.person_color ?? null })
 
 function tokenFrom(c: Context<AppEnv>): string | null {
   const h = c.req.header('authorization')
@@ -24,11 +24,11 @@ export async function sessionUser(c: Context<AppEnv>): Promise<{ user: User; has
   if (!token) return null
   const hash = await sha256Hex(token)
   const row = await c.env.DB.prepare(
-    `SELECT u.id, u.username, u.display_name, u.is_admin, u.avatar_id FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.username, u.display_name, u.is_admin, u.avatar_id, u.person_color FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?1 AND s.expires_at > ?2`,
   )
     .bind(hash, Date.now())
-    .first<{ id: string; username: string; display_name?: string | null; is_admin: number; avatar_id?: string | null }>()
+    .first<{ id: string; username: string; display_name?: string | null; is_admin: number; avatar_id?: string | null; person_color?: User['personColor'] }>()
   return row ? { user: toUser(row), hash } : null
 }
 
@@ -89,7 +89,7 @@ auth.post('/login', async (c) => {
   const now = Date.now()
   const keys = loginKeys(c, username.slice(0, 64))
   if (await loginLocked(db, keys, now)) return c.json({ error: 'Too many sign-in attempts. Try again in 15 minutes.' }, 429)
-  const row = await db.prepare('SELECT id, username, display_name, pw_hash, is_admin, avatar_id FROM users WHERE username = ?1').bind(username).first<UserRow>()
+  const row = await db.prepare('SELECT id, username, display_name, pw_hash, is_admin, avatar_id, person_color FROM users WHERE username = ?1').bind(username).first<UserRow>()
   // Verify against a dummy hash when the user doesn't exist so timing doesn't reveal usernames.
   const ok = await verifyPassword(password, row?.pw_hash ?? 'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
   if (!row || !ok) {
@@ -116,11 +116,16 @@ users.get('/me', (c) => { c.header('cache-control', 'no-store'); return c.json({
 
 users.patch('/me/profile', async (c) => {
   const body: unknown = await c.req.json().catch(() => null)
-  if (!body || typeof body !== 'object' || Array.isArray(body) || !('displayName' in body)) return c.json({ error: 'Display name required' }, 400)
-  const displayName = normalizeDisplayName(body.displayName)
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !('displayName' in body || 'personColor' in body)) return c.json({ error: 'Profile change required' }, 400)
+  const hasName = 'displayName' in body
+  const displayName = hasName ? normalizeDisplayName(body.displayName) : null
   if (displayName === undefined) return c.json({ error: 'Display name must be a single line of up to 64 characters.' }, 400)
-  const row = await c.env.DB.prepare('UPDATE users SET display_name=?1 WHERE id=?2 RETURNING id,username,display_name,is_admin,avatar_id')
-    .bind(displayName, c.get('user').id).first<Parameters<typeof toUser>[0]>()
+  const hasColor = 'personColor' in body
+  const color = hasColor ? body.personColor : null
+  if (color !== null && !isPersonColor(color)) return c.json({ error: 'Choose a listed collaboration colour.' }, 400)
+  const row = await c.env.DB.prepare(`UPDATE users SET display_name=CASE WHEN ?1 THEN ?2 ELSE display_name END,
+    person_color=CASE WHEN ?3 THEN ?4 ELSE person_color END WHERE id=?5 RETURNING id,username,display_name,is_admin,avatar_id,person_color`)
+    .bind(Number(hasName), displayName, Number(hasColor), color, c.get('user').id).first<Parameters<typeof toUser>[0]>()
   if (!row) return c.json({ error: 'Account unavailable' }, 404)
   c.header('cache-control', 'no-store')
   return c.json({ user: toUser(row) })
@@ -172,7 +177,7 @@ users.post('/users', requireAdmin, async (c) => {
 users.delete('/users/:id', requireAdmin, async (c) => {
   const id = c.req.param('id')
   if (id === c.get('user').id) return c.json({ error: "You can't remove yourself" }, 400)
-  const target = await c.env.DB.prepare('SELECT is_admin, avatar_id FROM users WHERE id = ?1').bind(id).first<{ is_admin: number; avatar_id?: string | null }>()
+  const target = await c.env.DB.prepare('SELECT is_admin, avatar_id FROM users WHERE id = ?1').bind(id).first<{ is_admin: number; avatar_id?: string | null; person_color?: User['personColor'] }>()
   if (!target) return c.json({ error: 'Person not found' }, 404)
   if (target.is_admin) {
     const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE is_admin = 1').first<{ n: number }>()

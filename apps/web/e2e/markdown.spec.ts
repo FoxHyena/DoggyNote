@@ -285,3 +285,57 @@ test('old-format notes still show, and get converted to markdown', async ({ page
   await expect(note.locator('strong')).toHaveText('here')
   await expect.poll(() => serverMarkdown(page, 'Legacy pup'), { timeout: 15_000 }).toBe('## Legacy pup\n\nstill **here**')
 })
+
+test('quotes keep the card ink in the reader and editor on custom blue', async ({ page }) => {
+  await seedCards(page, [{ type: 'note', x: 0, y: 0, color: '#285ef6', content: { md: '> A visible quote' } }])
+  const quote = page.locator('.rich blockquote')
+  await expect(quote).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(quote).toHaveCSS('border-left-color', 'rgb(255, 255, 255)')
+  await quote.dblclick()
+  const line = page.locator('.cm-md-quote').first()
+  await expect(line).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(line).toHaveCSS('opacity', '1')
+})
+
+test('a published quote keeps readable text and a visible rule on every card tint', async ({ page, browser }) => {
+  const fills = ['none', 'gold', 'collar', 'ball', 'sky', 'lilac', 'peach', '#777777', '#285EF6']
+  await seedCards(page, fills.map((color, i) => ({
+    type: 'note', x: (i % 3) * 220, y: Math.floor(i / 3) * 120, w: 196, color,
+    content: { md: `> Quote on ${color}` },
+  })))
+  const boardId = boardOf(page)
+  const share = await page.request.post('/api/shares', { data: { boardId, permission: 'view' } })
+  expect(share.ok()).toBe(true)
+  const viewer = await browser.newPage({ baseURL: new URL(page.url()).origin })
+  try {
+    await viewer.goto(`/s/${(await share.json()).share.token}`)
+    const quotes = viewer.locator('.rich blockquote')
+    await expect(quotes).toHaveCount(fills.length)
+    for (const theme of ['dark', 'light']) {
+      await viewer.evaluate(mode => { document.documentElement.dataset.theme = mode }, theme)
+      const ratios = await quotes.evaluateAll(elements => elements.map(quote => {
+        const card = quote.closest('.card')!
+        const rgb = (color: string) => color.match(/[\d.]+/g)!.map(Number)
+        const bg = rgb(getComputedStyle(card).backgroundColor)
+        const luminance = (color: number[]) => color.slice(0, 3).reduce((sum, v, i) => {
+          const s = v / 255
+          return sum + [0.2126, 0.7152, 0.0722][i]! * (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4)
+        }, 0)
+        const ratio = (element: Element, color: string) => {
+          const fg = rgb(color)
+          let alpha = fg[3] ?? 1
+          for (let node: Element | null = element; node && node !== card; node = node.parentElement) alpha *= Number(getComputedStyle(node).opacity)
+          const ink = luminance(fg.map((v, i) => v * alpha + bg[i]! * (1 - alpha)))
+          const fill = luminance(bg)
+          return (Math.max(ink, fill) + 0.05) / (Math.min(ink, fill) + 0.05)
+        }
+        const text = quote.querySelector('p') ?? quote
+        return [ratio(text, getComputedStyle(text).color), ratio(quote, getComputedStyle(quote).borderLeftColor)]
+      }))
+      for (const [text, rule] of ratios) {
+        expect(text, theme).toBeGreaterThanOrEqual(4.5)
+        expect(rule, theme).toBeGreaterThanOrEqual(3)
+      }
+    }
+  } finally { await viewer.close() }
+})

@@ -4,7 +4,7 @@ import {
   DEFAULT_SKETCH,
   DEFAULT_SWATCH_HEX,
   newId,
-  orderBetween,
+  orderBetween, columnMembers,
   starterTable,
   snap,
   type Board,
@@ -47,20 +47,30 @@ export const EMPTY_CONTENT: { [T in CardType]: () => CardContent[T] } = {
 }
 
 /** Where a new card goes: a world point (card's top-centre lands there) or a column slot. */
-export type Placement = { at: Vec; areaId?: Id } | { columnId: Id; order: number }
+type ColumnPlacement = { columnId: Id; order: number; previousId?: Id; nextId?: Id }
+export type Placement = { at: Vec; areaId?: Id } | ColumnPlacement
 
 export function columnChildren(columnId: Id): Card[] {
   const col = doc.getCard(columnId)
   if (!col) return []
-  return doc
-    .cardsOn(col.boardId)
-    .filter((c) => c.columnId === columnId)
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+  return columnMembers(col, doc.cardsOn(col.boardId))
 }
 
-export function appendOrder(columnId: Id): number {
-  const kids = columnChildren(columnId)
-  return orderBetween(kids[kids.length - 1]?.order, undefined)
+export function columnSlot(columnId: Id, kids: Card[], index: number): ColumnPlacement {
+  const previous = kids[index - 1], next = kids[index]
+  return { columnId, previousId: previous?.id, nextId: next?.id,
+    order: orderBetween(previous && (previous.order ?? 0), next && (next.order ?? 0)) }
+}
+
+/** Resolve a saved slot after the source picker closes, even if a neighbour moved or disappeared. */
+export function currentColumnSlot(place: ColumnPlacement): ColumnPlacement {
+  const kids = columnChildren(place.columnId)
+  const next = kids.findIndex(k => k.id === place.nextId)
+  if (next >= 0) return columnSlot(place.columnId, kids, next)
+  const previous = kids.findIndex(k => k.id === place.previousId)
+  if (previous >= 0) return columnSlot(place.columnId, kids, previous + 1)
+  const index = kids.findIndex(k => (k.order ?? 0) > place.order)
+  return columnSlot(place.columnId, kids, index < 0 ? kids.length : index)
 }
 
 /** New cards land on the grid when snapping is on. */
@@ -165,7 +175,11 @@ export function burySelection() {
     if (kind === 'card') cards++
     else if (kind === 'sticker') stickers++
   }
+  const focused = stickers > 0 ? document.activeElement : null
   trashSelection()
+  if (focused && !focused.isConnected && document.activeElement === document.body) {
+    document.querySelector<HTMLElement>('.viewport')?.focus({ preventScroll: true })
+  }
   sink()
   const n = cards + stickers
   // Say what went: stickers alone are stickers, a mix is items.
@@ -204,10 +218,16 @@ export function setColor(ids: Iterable<Id>, color: CardColor) {
 }
 
 /** Connect two cards. Sides pin each end to a side midpoint; leave them out for facing sides. */
-export function connect(from: Id, to: Id, sides: { fromSide?: Side; toSide?: Side } = {}): Id | null {
+export function connect(from: Id, to: Id, sides: { fromSide?: Side; toSide?: Side; fromItemId?: Id; toItemId?: Id } = {}): Id | null {
   if (from === to) return null
   const purpose = doc.getCard(to)?.type === 'chat' && doc.getCard(from)?.type !== 'chat' ? 'context' as const : null
-  const existing = doc.connectionsOn(boardId()).find((c) => (c.purpose ?? null) === purpose && (purpose ? c.from === from && c.to === to : (c.from === from && c.to === to) || (c.from === to && c.to === from)))
+  const fromItemId = purpose ? undefined : sides.fromItemId
+  const toItemId = purpose ? undefined : sides.toItemId
+  const existing = doc.connectionsOn(boardId()).find(c => {
+    if ((c.purpose ?? null) !== purpose) return false
+    if (c.from === from && c.to === to) return (c.fromItemId ?? undefined) === fromItemId && (c.toItemId ?? undefined) === toItemId
+    return !purpose && c.from === to && c.to === from && (c.fromItemId ?? undefined) === toItemId && (c.toItemId ?? undefined) === fromItemId
+  })
   if (existing) {
     // Re-dragging the same pair just re-pins its ends.
     if (sides.fromSide || sides.toSide) {
@@ -227,6 +247,8 @@ export function connect(from: Id, to: Id, sides: { fromSide?: Side; toSide?: Sid
     boardId: boardId(),
     from,
     to,
+    ...(fromItemId && { fromItemId }),
+    ...(toItemId && { toItemId }),
     fromSide: sides.fromSide ?? null,
     toSide: sides.toSide ?? null,
     arrow: 'end',

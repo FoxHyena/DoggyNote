@@ -48,6 +48,7 @@ import uploadSimpleSvg from '@phosphor-icons/core/regular/upload-simple.svg?raw'
 import arrowCounterClockwiseSvg from '@phosphor-icons/core/regular/arrow-counter-clockwise.svg?raw'
 import infoSvg from '@phosphor-icons/core/regular/info.svg?raw'
 import bookOpenTextSvg from '@phosphor-icons/core/regular/book-open-text.svg?raw'
+import cardsSvg from '@phosphor-icons/core/regular/cards.svg?raw'
 import filmStripSvg from '@phosphor-icons/core/regular/film-strip.svg?raw'
 import xCircleSvg from '@phosphor-icons/core/regular/x-circle.svg?raw'
 import dropSvg from '@phosphor-icons/core/regular/drop.svg?raw'
@@ -163,6 +164,7 @@ export const ICONS = {
   restore: body(arrowCounterClockwiseSvg),
   info: body(infoSvg),
   guides: body(bookOpenTextSvg),
+  cards: body(cardsSvg),
   film: body(filmStripSvg),
   labelOff: body(xCircleSvg),
   droplet: body(dropSvg),

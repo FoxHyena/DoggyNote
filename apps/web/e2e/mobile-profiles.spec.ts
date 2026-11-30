@@ -42,6 +42,12 @@ test('profile appearance in light and dark phone sheets', async ({ page }) => {
     }
     await editProfile(page, true)
     await page.getByTestId('profile-editor').evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))) })
+    if (process.env.BOARD_FEEDBACK_PREVIEW && test.info().project.name === 'mobile-webkit') {
+      const dir = process.env.BOARD_FEEDBACK_PREVIEW
+      mkdirSync(dir, { recursive: true })
+      await page.getByRole('radio', { name: 'Lilac' }).check()
+      await page.screenshot({ path: `${dir}/phone-${mode}.png` })
+    }
     if (process.env.PROFILE_QA && test.info().project.name === 'mobile-webkit') await page.screenshot({ path: `../../docs/qa/profiles/phone-${mode}-editor.png` })
     await page.getByRole('button', { name: 'Cancel', exact: true }).tap()
   }

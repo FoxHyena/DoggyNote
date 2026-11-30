@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { CARD_COLORS } from '@doggynote/theme'
 import { isInkMark, MAX_INK_COORD, MAX_INK_POINTS } from './ink.ts'
 import { BOARD_INK_MAX_SPAN, isSketchPaper } from './sketch.ts'
+import { editionId } from './smartCard.ts'
+import { calendarDay } from './todo.ts'
 import { TABLE_CAPS } from './table.ts'
 
 /** Object ids key plain maps on every client, so built-in property names are refused. */
@@ -19,6 +21,12 @@ const card = {
   z: z.number().finite(), color, columnId: id.nullable().optional(), areaId: id.nullable().optional(), order: z.number().finite().optional(),
 }
 const safeUrl = z.string().max(4096).refine((v) => { try { return ['https:', 'http:'].includes(new URL(v).protocol) } catch { return false } }, 'Use an http or https URL')
+const conventionEdition = z.strictObject({
+  id: z.string().regex(editionId), name: z.string().trim().min(1).max(300),
+  startDate: z.string().refine(calendarDay), endDate: z.string().refine(calendarDay),
+  venue: z.string().max(300).optional(), address: z.string().max(500).optional(),
+  officialUrl: safeUrl.optional(), canceled: z.boolean().optional(),
+}).refine(event => event.startDate <= event.endDate, 'Convention ends before its start date')
 const rendition = z.enum(['thumb', 'small', 'medium', 'full'])
 export const stickerObjectSchema = z.strictObject({
   ...common, kind: z.literal('sticker'), boardId: id, areaId: id.nullable().optional(),
@@ -72,11 +80,11 @@ export const agentObjectSchema = z.discriminatedUnion('kind', [
   z.strictObject({ ...common, kind: z.literal('board'), parentId: id.nullable(), title: z.string().max(200), icon: z.enum(['paw', 'bone', 'ball', 'collar', 'kennel', 'bowl', 'star', 'heart']), color }),
   z.discriminatedUnion('type', [
     z.strictObject({ ...card, type: z.literal('note'), content: z.strictObject({ md: text }) }),
-    z.strictObject({ ...card, type: z.literal('todo'), content: z.strictObject({ title: z.string().max(1000), items: z.array(z.strictObject({ id, text: z.string().max(10_000), done: z.boolean(), doneAt: stamp.nullable().optional() })).max(1000), sortDone: z.boolean().optional(), hideDone: z.boolean().optional() }) }),
+    z.strictObject({ ...card, type: z.literal('todo'), planning: z.record(id, z.strictObject({ due: z.string().refine(calendarDay).optional(), scheduled: z.string().refine(calendarDay).optional(), flagged: z.boolean().optional() })).optional(), content: z.strictObject({ title: z.string().max(1000), items: z.array(z.strictObject({ id, text: z.string().max(10_000), done: z.boolean(), doneAt: stamp.nullable().optional() })).max(1000), sortDone: z.boolean().optional(), hideDone: z.boolean().optional() }) }),
     z.strictObject({ ...card, type: z.literal('board'), content: z.strictObject({ boardId: id }) }),
     z.strictObject({ ...card, columnId: z.null().optional(), areaId: z.null().optional(), type: z.literal('area'), content: z.strictObject({ title: z.string().max(1000) }) }),
     z.strictObject({ ...card, columnId: z.null().optional(), type: z.literal('column'), content: z.strictObject({ title: z.string().max(1000) }) }),
-    z.strictObject({ ...card, type: z.literal('link'), content: z.strictObject({ url: safeUrl, title: z.string().max(1000).optional(), description: z.string().max(10_000).optional(), image: safeUrl.optional(), siteName: z.string().max(1000).optional(), status: z.enum(['pending', 'ok', 'error']).optional() }) }),
+    z.strictObject({ ...card, type: z.literal('link'), content: z.strictObject({ url: safeUrl, checkedAt: stamp.optional(), edition: conventionEdition.optional(), title: z.string().max(1000).optional(), description: z.string().max(10_000).optional(), image: safeUrl.optional(), siteName: z.string().max(1000).optional(), status: z.enum(['pending', 'ok', 'error']).optional() }) }),
     z.strictObject({ ...card, type: z.literal('image'), content: z.strictObject({ assetId: id, width: z.number().positive().finite(), height: z.number().positive().finite(), caption: z.string().max(10_000).optional(), sizes: z.array(rendition).max(4).optional() }) }),
     z.strictObject({ ...card, type: z.literal('file'), content: z.strictObject({ assetId: id, name: z.string().min(1).max(200), size: stamp.max(50 * 1024 * 1024), mime: z.string().max(200), status: z.enum(['ok']).optional(), thumb: z.strictObject({ width: z.number().positive().finite(), height: z.number().positive().finite() }).optional() }) }),
     z.strictObject({ ...card, type: z.literal('movie'), content: movieContent }),
@@ -85,7 +93,7 @@ export const agentObjectSchema = z.discriminatedUnion('kind', [
     z.strictObject({ ...card, type: z.literal('table'), content: tableContent }),
     z.strictObject({ ...card, type: z.literal('swatch'), content: z.strictObject({ hex: z.string().regex(/^#[0-9A-F]{6}$/), name: z.string().max(1000).optional() }) }),
   ]),
-  z.strictObject({ ...common, kind: z.literal('connection'), boardId: id, from: id, to: id, fromSide: z.enum(['top', 'right', 'bottom', 'left']).nullable().optional(), toSide: z.enum(['top', 'right', 'bottom', 'left']).nullable().optional(), arrow: z.enum(['end', 'none']) }),
+  z.strictObject({ ...common, kind: z.literal('connection'), boardId: id, from: id, to: id, fromItemId: id.nullable().optional(), toItemId: id.nullable().optional(), fromSide: z.enum(['top', 'right', 'bottom', 'left']).nullable().optional(), toSide: z.enum(['top', 'right', 'bottom', 'left']).nullable().optional(), arrow: z.enum(['end', 'none']) }),
   z.strictObject({ ...common, kind: z.literal('comment'), boardId: id, cardId: id, authorId: id, author: z.string().max(64), text: z.string().max(20_000), editedAt: stamp.nullable().optional(), resolvedAt: stamp.nullable().optional() }),
 ])
 

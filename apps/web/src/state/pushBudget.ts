@@ -1,4 +1,4 @@
-import { isTableField } from '@doggynote/core'
+import { isTableField, TASK_FIELD } from '@doggynote/core'
 
 // A table spreads its rows, columns and cells over thousands of top-level
 // fields, and the server writes each key of a request. Keep one request to a
@@ -27,9 +27,10 @@ export function budgetChanges<C extends { id: string; patch: object }>(changes: 
       continue
     }
     if (send.length) return { send, complete: false }
-    const plain = keys.filter((key) => !isTableField(key))
-    const table = keys.filter(isTableField)
-    const take = [...plain, ...table.slice(0, Math.max(1, budget - plain.length))]
+    const expandable = (key: string) => isTableField(key) || TASK_FIELD.test(key)
+    const plain = keys.filter((key) => !expandable(key))
+    const fields = keys.filter(expandable)
+    const take = [...plain, ...fields.slice(0, Math.max(1, budget - plain.length))]
     const patch = Object.fromEntries(take.map((key) => [key, (change.patch as Record<string, unknown>)[key]])) as C['patch']
     send.push({ ...change, patch })
     return { send, complete: false }

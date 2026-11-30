@@ -72,7 +72,7 @@ import { columnChildren, connect, createCard } from '../state/actions.ts'
 import { CardView } from './CardView.tsx'
 import { LodLayer } from './LodLayer.tsx'
 import { Connections, createConnectionGeometry } from './Connections.tsx'
-import { cardEl, rectOf, worldPosition, worldSticker, freezeArea, thawAreas, setMeasuring } from './layout.ts'
+import { cardEl, rectOf, columnInsertIndex, worldPosition, worldSticker, freezeArea, thawAreas, setMeasuring } from './layout.ts'
 import { setDropTarget, dropTarget, connectPreview, setConnectPreview, draggingIds, setDraggingIds, resizingId, setResizingId } from './dnd.ts'
 import { snapTick, snapToGrid } from '../state/grid.ts'
 import { handleCanvasDrop, handleCanvasPaste } from './paste.ts'
@@ -100,7 +100,7 @@ type Gesture =
   | { kind: 'press'; id: Id; start: Vec; shift: boolean; target: HTMLElement; client: Vec }
   | { kind: 'drag'; ids: Id[]; primary: Id; startWorld: Vec; origins: Map<Id, Vec>; snap: Record<Id, Partial<Obj>>; lastGrid?: string }
   | { kind: 'resize'; id: Id; startX: number; w0: number; h0?: number; startY?: number; snap: Record<Id, Partial<Obj>>; lastGrid?: number }
-  | { kind: 'connect'; from: Id; fromSide: Side }
+  | { kind: 'connect'; from: Id; fromSide: Side; fromItemId?: Id }
   // Touch: a finger is down but hasn't decided yet (tap, pan, drag or long-press).
   | { kind: 'tpress'; id: Id | null; start: Vec; last: Vec; target: HTMLElement; pointerId: number; nodrag: boolean; timer: ReturnType<typeof setTimeout> }
   | { kind: 'pinch'; ids: [number, number]; startCam: Camera; a0: Vec; b0: Vec }
@@ -315,6 +315,7 @@ export function Canvas(props: { readOnly: boolean }) {
     // A colour card has nothing to type into: its panel owns focus and there's no
     // keyboard. Tapping the board finishes it.
     const typed = !panelEdit(id)
+    const taskDetailsOpen = () => !!cardEl(id)?.querySelector('.task-details')
     // The keyboard going away means done, however it went (iOS ✓, Android's back
     // gesture, which keeps focus). Only once it was seen to open: a hardware
     // keyboard never opens one, and turning the phone resizes everything.
@@ -333,7 +334,8 @@ export function Canvas(props: { readOnly: boolean }) {
         if (v.height < innerHeight * 0.8) opened = true
         else if (opened && v.height >= innerHeight * 0.9 && editingId() === id) {
           opened = false
-          done()
+          // Moving from typing to a checklist's date picker also hides the keyboard.
+          if (!taskDetailsOpen()) done()
         }
       }),
     )
@@ -349,6 +351,7 @@ export function Canvas(props: { readOnly: boolean }) {
         if (editingId() !== id || fingers.size) return
         const active = document.activeElement
         if (active && active !== document.body && (cardEl(id)?.contains(active) || active.closest('.edit-dock, .selection-bar, .menu, .table-pop'))) return
+        if (active === document.body && taskDetailsOpen()) return
         // A table's panel (fill, tags) is open: a tap in it may leave nothing focused, and the edit goes on.
         if (document.querySelector('.table-pop')) return
         done()
@@ -476,16 +479,6 @@ export function Canvas(props: { readOnly: boolean }) {
     return { left: `${p.x - 5}px`, top: `${p.y - 5}px`, width: `${r.w * cam.zoom + 10}px`, height: `${r.h * cam.zoom + 10}px` }
   }
 
-  /** Index in the column's children where a drop at world y lands. */
-  function insertIndex(columnId: Id, y: number, exclude: Set<Id>): number {
-    const kids = columnChildren(columnId).filter((k) => !exclude.has(k.id))
-    for (let i = 0; i < kids.length; i++) {
-      const r = rectOf(kids[i].id)
-      if (r && y < r.y + r.h / 2) return i
-    }
-    return kids.length
-  }
-
   // ---- pointer -------------------------------------------------------------------
   // Mouse and pen: one gesture at a time, as on desktop. Touch has its own path
   // below (pan by default, pinch with two fingers, long-press to lift).
@@ -504,6 +497,7 @@ export function Canvas(props: { readOnly: boolean }) {
       // One ring around several stickers turns and scales them together about its center.
       const originals = ring.ids.map((id) => worldSticker(JSON.parse(JSON.stringify(doc.get(id))) as Sticker)).filter((s) => doc.canWriteObject(s) && !isPositionLocked(s.id))
       if (!originals.length) return false
+      editReturn = null
       endEdit(); for (const s of originals) { const id = rootAreaId(s.id); if (id) freezeArea(id) } doc.markBusy(originals.map((s) => s.id))
       startGesture(e, { kind: 'sticker-group', originals, pivot: ring.center, start: toWorld(e), client: { x: e.clientX, y: e.clientY }, turn: groupTurn(), moved: false, snap: Object.fromEntries(originals.map((s) => [s.id, doc.snapshot(s.id, ['x', 'y', 'w', 'angle', 'areaId'])])) })
       e.preventDefault()
@@ -511,6 +505,8 @@ export function Canvas(props: { readOnly: boolean }) {
     }
     const hit = ring?.single ?? stickerAt(toWorld(e), e.pointerType === 'touch')
     if (!hit || !doc.canWriteObject(hit) || isPositionLocked(hit.id)) return false
+    // The sticker under the pointer becomes the new point of interest.
+    editReturn = null
     endEdit()
     // Shift-click adds or removes a sticker, like a card.
     if (!ring && e.pointerType !== 'touch' && e.shiftKey) { toggle(hit.id); e.preventDefault(); return true }
@@ -550,7 +546,7 @@ export function Canvas(props: { readOnly: boolean }) {
     if (startHandleGesture(e, target)) return
     const id = cardIdAt(target, e)
     if (id) {
-      if (connectTap(id)) return
+      if (connectTap(id, target, e.clientX)) { e.preventDefault(); return }
       return startGesture(e, { kind: 'press', id, start: { x: e.clientX, y: e.clientY }, shift: e.shiftKey, target, client: { x: e.clientX, y: e.clientY } })
     }
     // Background.
@@ -604,8 +600,9 @@ export function Canvas(props: { readOnly: boolean }) {
       const from = cardIdAt(target)!
       const fromSide = (handle.dataset.connectHandle || 'right') as Side
       endEdit()
-      setConnectPreview({ from, fromSide, to: toWorld(e), target: null })
-      startGesture(e, { kind: 'connect', from, fromSide })
+      const fromItemId = handle.closest<HTMLElement>('[data-row-id]')?.dataset.rowId
+      setConnectPreview({ from, fromSide, fromItemId, to: toWorld(e), target: null })
+      startGesture(e, { kind: 'connect', from, fromSide, fromItemId })
       return true
     }
     const connId = (target.closest('[data-connection-id]') as HTMLElement | null)?.dataset.connectionId
@@ -619,13 +616,22 @@ export function Canvas(props: { readOnly: boolean }) {
   }
 
   /** Line tool: the first card tapped is the start, the second the end. */
-  function connectTap(id: Id): boolean {
+  function rowAt(target: Element | null, clientX?: number) {
+    const row = target?.closest<HTMLElement>('[data-row-id]')
+    if (!row?.dataset.rowId) return {}
+    const box = row.getBoundingClientRect()
+    const side: 'left' | 'right' = clientX !== undefined && clientX < box.left + box.width / 2 ? 'left' : 'right'
+    return { itemId: row.dataset.rowId, side }
+  }
+
+  function connectTap(id: Id, target: Element, clientX?: number): boolean {
     const cm = connectMode()
     if (!cm) return false
-    if (!cm.from) setConnectMode({ from: id })
+    const row = rowAt(target, clientX)
+    if (!cm.from) setConnectMode({ from: id, ...row })
     else {
       if (cm.from !== id) {
-        const conn = connect(cm.from, id)
+        const conn = connect(cm.from, id, { fromItemId: cm.itemId, fromSide: cm.side, toItemId: row.itemId, toSide: row.side })
         if (conn) haptic('drop')
       }
       setConnectMode(null)
@@ -846,7 +852,7 @@ export function Canvas(props: { readOnly: boolean }) {
         // Columns hold cards: a drag that carries a column, ink drawn on the board or stickers never drops into one.
         const hasColumn = g.ids.some((id) => doc.getCard(id)?.type === 'column' || doc.getCard(id)?.type === 'area' || doc.getCard(id)?.type === 'ink' || !doc.getCard(id))
         const col = hasColumn || boardDropTarget() ? null : columnAt(w, set)
-        setDropTarget(col ? { columnId: col.id, index: insertIndex(col.id, w.y, set) } : null)
+        setDropTarget(col ? { columnId: col.id, index: columnInsertIndex(columnChildren(col.id).filter(k => !set.has(k.id)), w.y) } : null)
         setAreaDropTarget(!boardDropTarget() && !col && !g.ids.some(id => isArea(doc.getCard(id))) ? areaAt(w, set)?.id ?? null : null)
         break
       }
@@ -869,19 +875,19 @@ export function Canvas(props: { readOnly: boolean }) {
         break
       }
       case 'connect': {
-        setConnectPreview({ from: g.from, fromSide: g.fromSide, to: toWorld(e), target: snapTarget(e, g.from) })
+        setConnectPreview({ from: g.from, fromSide: g.fromSide, fromItemId: g.fromItemId, to: toWorld(e), target: snapTarget(e, g.from) })
         break
       }
     }
   }
 
   /** The card under the pointer (other than `from`) and its side nearest the pointer. */
-  function snapTarget(e: { clientX: number; clientY: number }, from: Id): { id: Id; side: Side } | null {
+  function snapTarget(e: { clientX: number; clientY: number }, from: Id): { id: Id; side: Side; itemId?: Id } | null {
     const under = document.elementFromPoint(e.clientX, e.clientY)
     const id = cardIdAt(under, e)
     if (!id || id === from) return null
     const r = rectOf(id)
-    return r ? { id, side: nearestSide(r, toWorld(e)) } : null
+    return r ? { id, side: nearestSide(r, toWorld(e)), ...rowAt(under, e.clientX) } : null
   }
 
   function onPointerUp(e: PointerEvent) {
@@ -1009,7 +1015,7 @@ export function Canvas(props: { readOnly: boolean }) {
         setConnectPreview(null)
         const t = snapTarget(e, g.from)
         if (t) {
-          const id = connect(g.from, t.id, { fromSide: g.fromSide, toSide: t.side })
+          const id = connect(g.from, t.id, { fromSide: g.fromSide, toSide: t.side, fromItemId: g.fromItemId, toItemId: t.itemId })
           if (id) select([id])
         }
         break
@@ -1158,7 +1164,7 @@ export function Canvas(props: { readOnly: boolean }) {
     // own box is about the card (move it), not the handle on its edge.
     if (!props.readOnly && !insideOwnCard(e, target) && startHandleGesture(e, target)) return
     const id = cardIdAt(target, e)
-    if (id && !props.readOnly && connectTap(id)) return
+    if (id && !props.readOnly && connectTap(id, target, e.clientX)) { e.preventDefault(); return }
     const p = { x: e.clientX, y: e.clientY }
     gesture = { kind: 'tpress', id, start: p, last: p, target, pointerId: e.pointerId, nodrag, timer: setTimeout(longPress, LONG_PRESS_MS) }
     // Links and checkboxes keep their own click until the finger moves.
@@ -1560,6 +1566,7 @@ export function Canvas(props: { readOnly: boolean }) {
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('keydown', noteTab, true)
+    window.addEventListener('keyup', forgetTab, true)
     window.addEventListener('pointerdown', forgetTab, true)
     document.addEventListener('paste', onPaste)
     document.addEventListener('copy', onCopy)
@@ -1583,6 +1590,7 @@ export function Canvas(props: { readOnly: boolean }) {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('keydown', noteTab, true)
+      window.removeEventListener('keyup', forgetTab, true)
       window.removeEventListener('pointerdown', forgetTab, true)
       document.removeEventListener('paste', onPaste)
       document.removeEventListener('copy', onCopy)
@@ -1621,6 +1629,11 @@ export function Canvas(props: { readOnly: boolean }) {
       tabIndex={0}
       aria-label={props.readOnly ? 'Board' : 'Board. Tab goes to the cards.'}
       aria-describedby={props.readOnly ? undefined : 'canvas-keys'}
+      onKeyDown={(e) => {
+        if (props.readOnly || !connectMode() || (e.key !== 'Enter' && e.key !== ' ')) return
+        const id = cardIdAt(e.target)
+        if (id && connectTap(id, e.target)) { e.preventDefault(); e.stopPropagation() }
+      }}
       onFocus={(e) => { if (e.target === vp && tabbed && !props.readOnly && !vp.contains(e.relatedTarget as Node | null)) enterBoard() }}
       style={dots()}
       classList={{ panning: panning(), moving: moving(), snapping: snapping(), 'snap-on': snapToGrid(), connecting: !!connectPreview(), 'space-held': spaceHeld(), lod: lod(), 'connect-mode': !!connectMode(), readonly: props.readOnly, 'board-drawing': boardDrawing() && !props.readOnly }}

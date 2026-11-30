@@ -1,3 +1,4 @@
+import { COPY } from '@doggynote/theme'
 import { profileName } from '@doggynote/core'
 import './canvas-entry.css'
 import { Match, Show, Switch, createResource, createSignal, onCleanup, onMount } from 'solid-js'
@@ -44,7 +45,7 @@ export function EditInvite(props: { token: string }) {
       <div class="login-logo"><BoardIconSvg icon="paw" size={34} /></div>
       <Switch>
         <Match when={info.loading}><p role="status">Checking your invitation…</p></Match>
-        <Match when={info.error}><h1>Invitation unavailable</h1><p class="form-error" role="alert">{info.error instanceof ApiError ? info.error.message : 'Could not check this invitation. Check your connection.'}</p><button class="bar-btn" onClick={() => void refetch()}>Try again</button><a href="/">My boards</a></Match>
+        <Match when={info.error}><h1>Invitation unavailable</h1><p class="form-error" role="alert">{info.error instanceof ApiError ? info.error.message : 'Could not check this invitation. Check your connection.'}</p><Show when={info.error instanceof ApiError && info.error.status === 404} fallback={<button class="bar-btn" onClick={() => void refetch()}>Try again</button>}><p>If you already joined, open My boards and choose the board under {COPY.boards.shared}.</p></Show><a href="/">My boards</a></Match>
         <Match when={info()}><h1>Join “{info()?.title}”</h1><p>You will be able to edit this board{info()?.includeChildren ? ' and the boards inside it' : ''}.</p><p class="share-sub">Signed in as {user() ? profileName(user()!) : ''}. This invitation can be accepted until {new Date(info()!.expiresAt).toLocaleDateString()}.</p><Show when={error()}><p class="form-error" role="alert">{error()}</p></Show><button class="primary-btn" disabled={busy()} onClick={() => void accept()}>{busy() ? 'Joining…' : 'Join board'}</button><a href="/">My boards</a></Match>
       </Switch>
     </div></div></Match>

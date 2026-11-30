@@ -140,7 +140,7 @@ test('edit links require accounts, respect board-only scope, and preserve indepe
   } finally { await alice.context.close(); await bob.context.close() }
 })
 
-test('owner-enabled board signup creates only scoped access, and turning off its link removes that access', async ({ page, browser }) => {
+test('owner-enabled board signup creates only scoped access, and closing its link keeps joined members', async ({ page, browser }) => {
   const alice = await person(page, browser, 'signupowner')
   try {
     const root = await board(alice)
@@ -159,10 +159,48 @@ test('owner-enabled board signup creates only scoped access, and turning off its
     const access = await (await anon.request.get('/api/access')).json()
     expect(access.legacyShared).toBe(false)
     expect(access.boards.some((b: { id: string }) => b.id === unrelated.id)).toBe(false)
+    const ownerPage = await alice.context.newPage()
+    await ownerPage.goto(`/#/b/${root.id}`)
+    await ownerPage.getByTestId('share').click()
+    await ownerPage.getByRole('button', { name: 'Stop new joins' }).click()
+    await expect(ownerPage.getByTestId('share-link')).toHaveCount(0)
+    await expect(ownerPage.getByTestId('share-member')).toContainText(username)
+    // A retry from an older desktop client must preserve the completed close.
     expect((await alice.api.delete(`/api/shares/${share.token}`)).ok()).toBe(true)
-    expect((await anon.request.post('/api/sync', { data: { changes: [{ id: root.note, patch: { x: 42 } }] } })).status()).toBe(403)
+    expect((await alice.api.get(`/api/share/${share.token}`)).status()).toBe(404)
+    expect((await alice.api.post(`/api/shares/${share.token}/accept`, { data: {} })).status()).toBe(404)
+    expect((await alice.api.post('/api/auth/signup', { data: { boardToken: share.token, username: `late_${crypto.randomUUID().slice(0,8)}`, password: 'privateboard123' } })).status()).toBe(410)
+    expect((await postSync(anon.request, { data: { changes: [{ id: root.note, patch: { x: 42 } }] } })).ok()).toBe(true)
+    await ownerPage.getByRole('button', { name: /Remove access for/ }).click()
+    await expect(ownerPage.getByTestId('share-member')).toHaveCount(0)
+    expect((await anon.request.post('/api/sync', { data: { changes: [{ id: root.note, patch: { x: 43 } }] } })).status()).toBe(403)
     await anon.close()
   } finally { await alice.context.close() }
+})
+
+test('removing a member retires their redeemed invitations while a new invitation can admit them again', async ({ page, browser }) => {
+  const owner = await person(page, browser, 'removeowner')
+  const member = await person(page, browser, 'member')
+  try {
+    const root = await board(owner)
+    const child = await board(owner, root.id)
+    const create = async () => (await (await owner.api.post('/api/shares', { data: { boardId: root.id, permission: 'edit', includeChildren: false } })).json()).share.token as string
+    const accept = (token: string) => member.api.post(`/api/shares/${token}/accept`, { data: {} })
+    const original = await create()
+    const retries = await Promise.all([accept(original), accept(original)])
+    expect(retries.map(r => r.status())).toEqual([200, 200])
+    const members = await (await owner.api.get(`/api/shares?boardId=${root.id}`)).json()
+    expect(members.members).toHaveLength(1)
+    await grant(owner, root.id, member)
+    expect((await owner.api.delete(`/api/boards/${root.id}/people/${member.id}`)).ok()).toBe(true)
+    expect((await accept(original)).status()).toBe(403)
+    let access = await (await member.api.get('/api/access')).json()
+    expect(access.boards.map((b: { id: string }) => b.id)).not.toContain(root.id)
+    expect((await accept(await create())).ok()).toBe(true)
+    access = await (await member.api.get('/api/access')).json()
+    expect(access.boards.map((b: { id: string }) => b.id)).toContain(root.id)
+    expect(access.boards.map((b: { id: string }) => b.id)).not.toContain(child.id)
+  } finally { await owner.context.close(); await member.context.close() }
 })
 
 
@@ -284,4 +322,30 @@ test('admins manage accounts, not other people’s private boards', async ({ pag
     const after = await (await page.request.get('/api/access')).json()
     expect(after.boards.find((b: { id: string }) => b.id === privateBoard.id)).toMatchObject({ canEdit: false, canManage: false })
   } finally { await alice.context.close() }
+})
+
+test('renewing an expired invitation carries its scope and signup setting forward', async ({ page, browser }) => {
+  const owner = await person(page, browser, 'renew')
+  try {
+    const root = await board(owner)
+    const options = { boardId: root.id, permission: 'edit', includeChildren: false, allowSignup: true }
+    const { share: old } = await (await owner.api.post('/api/shares', { data: options })).json()
+    const panelPage = await owner.context.newPage()
+    await panelPage.route('**/api/shares?*', async route => {
+      const response = await route.fetch()
+      const result = await response.json()
+      for (const s of result.shares) if (s.token === old.token) s.expiresAt = Date.now() - 1000
+      await route.fulfill({ response, json: result })
+    })
+    await panelPage.goto(`/#/b/${root.id}`)
+    await panelPage.getByTestId('share').click()
+    const expired = panelPage.getByTestId('share-link').filter({ hasText: 'Expired for new recipients' })
+    await expect(expired.getByRole('button', { name: 'Copy' })).toHaveCount(0)
+    const created = panelPage.waitForResponse(r => r.url().endsWith('/api/shares') && r.request().method() === 'POST')
+    await expired.getByRole('button', { name: 'Create new invitation' }).click()
+    const { share } = await (await created).json()
+    expect(share).toMatchObject(options)
+    expect(share.token).not.toBe(old.token)
+    expect((await owner.api.get(`/api/share/${share.token}`)).ok()).toBe(true)
+  } finally { await owner.context.close() }
 })

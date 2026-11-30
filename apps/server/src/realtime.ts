@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { livePoint, presenceInput, type LivePresence, type RoomEvent } from '@doggynote/core'
+import { livePoint, presenceInput, type LivePoint, type LivePresence, type RoomEvent } from '@doggynote/core'
 import type { AppEnv, Env, User } from './env.ts'
 import { requireUser } from './auth.ts'
 import { loadAccess } from './access.ts'
@@ -85,11 +85,11 @@ export class BoardRoom {
     // One session lookup per broadcast, rather than N authorization walks per
     // incoming pointer. Revoked sessions still disappear before any broadcast.
     const hashes = [...new Set(candidates.map(([, a]) => a.hash))]
-    const sessions = new Map<string, { id: string; username: string; display_name?: string | null; avatar_id?: string | null; is_admin: number }>()
+    const sessions = new Map<string, { id: string; username: string; display_name?: string | null; avatar_id?: string | null; person_color?: LivePresence['personColor']; is_admin: number }>()
     const revision = Number((await this.env.DB.prepare("SELECT value FROM counters WHERE name='access_revision'").first<{ value: number }>())?.value ?? 0)
     for (let i = 0; i < hashes.length; i += 90) {
       const chunk = hashes.slice(i, i + 90)
-      const { results } = await this.env.DB.prepare(`SELECT s.token_hash,u.id,u.username,u.display_name,u.avatar_id,u.is_admin FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.expires_at>?1 AND s.token_hash IN (${chunk.map((_, j) => `?${j + 2}`).join(',')})`).bind(Date.now(), ...chunk).all<{ token_hash: string; id: string; username: string; display_name?: string | null; avatar_id?: string | null; is_admin: number }>()
+      const { results } = await this.env.DB.prepare(`SELECT s.token_hash,u.id,u.username,u.display_name,u.avatar_id,u.person_color,u.is_admin FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.expires_at>?1 AND s.token_hash IN (${chunk.map((_, j) => `?${j + 2}`).join(',')})`).bind(Date.now(), ...chunk).all<{ token_hash: string; id: string; username: string; display_name?: string | null; avatar_id?: string | null; person_color?: LivePresence['personColor']; is_admin: number }>()
       for (const row of results) sessions.set(row.token_hash, row)
     }
     const peers: [WebSocket, Attachment][] = []
@@ -105,7 +105,7 @@ export class BoardRoom {
       }
       if (!permission.read) { closeSocket(socket, 1008, 'Access changed'); continue }
       const a = socket.deserializeAttachment() as Attachment
-      a.member.canEdit = permission.edit; a.member.username = session.username; a.member.displayName = session.display_name ?? null; a.member.avatarId = session.avatar_id ?? null
+      a.member.canEdit = permission.edit; a.member.username = session.username; a.member.displayName = session.display_name ?? null; a.member.avatarId = session.avatar_id ?? null; a.member.personColor = session.person_color ?? null
       if (!permission.edit) { a.member.editing = null; a.member.previews = []; a.member.caret = null }
       peers.push([socket, a])
     }
@@ -127,13 +127,21 @@ export class BoardRoom {
     }
     return peers
   }
-  private async broadcast(event?: RoomEvent, source?: string) {
+  private async broadcast(event?: { type: 'changed' } | { type: 'ping'; source: string; point: LivePoint }) {
     const peers = await this.peers()
-    if (source && !peers.some(([, a]) => a.member.sessionId === source)) event = undefined
     // Commit/ping authorization may have removed a session or a deleted-card
     // preview. Publish that sanitized state immediately, not at the heartbeat.
     const members = JSON.stringify({ type: 'members', members: peers.map(([, a]) => a.member) })
-    const message = event ? JSON.stringify(event) : null
+    let message: string | null = null
+    if (event?.type === 'changed') message = JSON.stringify(event)
+    if (event?.type === 'ping') {
+      const sender = peers.find(([, a]) => a.member.sessionId === event.source)?.[1].member
+      if (sender) {
+        const ping: RoomEvent = { type: 'ping', id: crypto.randomUUID(), point: event.point, userId: sender.userId,
+          username: sender.username, displayName: sender.displayName, personColor: sender.personColor }
+        message = JSON.stringify(ping)
+      }
+    }
     for (const [socket] of peers) { try { socket.send(members); if (message) socket.send(message) } catch { closeSocket(socket) } }
   }
   async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer) {
@@ -151,7 +159,7 @@ export class BoardRoom {
         return value
       })
       if (!ticket || ticket.expires < Date.now()) { closeSocket(socket, 1008, 'Ticket expired'); return }
-      a = { hash: ticket.hash, board: ticket.board, seen: Date.now(), last: 0, member: { sessionId: crypto.randomUUID(), userId: ticket.user.id, username: ticket.user.username, displayName: ticket.user.displayName ?? null, avatarId: ticket.user.avatarId ?? null, canEdit: ticket.canEdit, pointer: null, selection: [], editing: null, camera: { x: 0, y: 0, zoom: 1 }, width: 1, height: 1, previews: [], caret: null } }
+      a = { hash: ticket.hash, board: ticket.board, seen: Date.now(), last: 0, member: { sessionId: crypto.randomUUID(), userId: ticket.user.id, username: ticket.user.username, displayName: ticket.user.displayName ?? null, avatarId: ticket.user.avatarId ?? null, personColor: ticket.user.personColor ?? null, canEdit: ticket.canEdit, pointer: null, selection: [], editing: null, camera: { x: 0, y: 0, zoom: 1 }, width: 1, height: 1, previews: [], caret: null } }
       if (!await this.authorized(a)) { closeSocket(socket, 1008, 'Access changed'); return }
       socket.serializeAttachment(a)
       try { socket.send(JSON.stringify({ type: 'ready', sessionId: a.member.sessionId })) } catch { return }
@@ -190,7 +198,7 @@ export class BoardRoom {
     } else if (data.type === 'ping' && livePoint(data.point)) {
       a.lastPing = Date.now()
       socket.serializeAttachment(a)
-      await this.broadcast({ type: 'ping', id: crypto.randomUUID(), userId: a.member.userId, username: a.member.username, displayName: a.member.displayName ?? null, point: data.point }, a.member.sessionId)
+      await this.broadcast({ type: 'ping', source: a.member.sessionId, point: data.point })
     }
     await this.ctx.storage.setAlarm(Date.now() + 15_000)
   }

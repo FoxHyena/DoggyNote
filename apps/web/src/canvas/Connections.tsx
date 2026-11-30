@@ -3,7 +3,7 @@ import { SIDES, autoSides, connectorPath, sideAnchor, type Connection } from '@d
 import * as doc from '../state/doc.ts'
 import { connectionEndpoint } from '../state/columns.ts'
 import { boardId, isSelected } from '../state/ui.ts'
-import { layoutTick, rectOf } from './layout.ts'
+import { layoutTick, endpointRect } from './layout.ts'
 import { connectPreview } from './dnd.ts'
 
 type ConnectionLine = { conn: Connection; geo: Accessor<(ReturnType<typeof connectorPath> & { collapsed: boolean }) | null> }
@@ -16,8 +16,8 @@ export function createConnectionGeometry() {
       const from = connectionEndpoint(conn.from)
       const to = connectionEndpoint(conn.to)
       if (!from || !to || from === to) return null
-      const a = rectOf(from)
-      const b = rectOf(to)
+      const a = endpointRect(from, from === conn.from ? conn.fromItemId : null)
+      const b = endpointRect(to, to === conn.to ? conn.toItemId : null)
       if (!a || !b) return null
       const [autoA, autoB] = autoSides(a, b)
       return { ...connectorPath(a, from === conn.from ? conn.fromSide ?? autoA : autoA, { rect: b, side: to === conn.to ? conn.toSide ?? autoB : autoB }), collapsed: from !== conn.from || to !== conn.to }
@@ -28,9 +28,9 @@ export function createConnectionGeometry() {
     layoutTick()
     const p = connectPreview()
     if (!p) return null
-    const a = rectOf(p.from)
+    const a = endpointRect(p.from, p.fromItemId)
     if (!a) return null
-    const t = p.target && rectOf(p.target.id)
+    const t = p.target && endpointRect(p.target.id, p.target.itemId)
     const path = connectorPath(a, p.fromSide, t ? { rect: t, side: p.target!.side } : p.to)
     return { ...path, target: t ? { rect: t, side: p.target!.side } : null }
   })
@@ -70,7 +70,7 @@ export function Connections(props: { geometry: ReturnType<typeof createConnectio
         <path class="conn-line conn-preview" d={props.foreground ? preview()!.tail : preview()!.d} marker-end="url(#dn-arrow-selected)" data-testid={props.foreground ? 'connection-end-preview' : 'connection-preview'} />
         {/* While hovering a card: its four anchors, with the one it'll snap to lit. */}
         <Show when={props.foreground && preview()!.target}>
-          <For each={SIDES}>
+          <For each={connectPreview()?.target?.itemId ? (['left', 'right'] as const) : SIDES}>
             {(side) => {
               const pt = () => sideAnchor(preview()!.target!.rect, side)
               return (

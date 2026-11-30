@@ -44,8 +44,9 @@ test('a selected card shows fingertip handles and a bottom bar', async ({ page }
 })
 
 test('a tapped tool keeps the new card focused, so the keyboard stays up', async ({ page }) => {
-  for (const [tool, field] of [['tool-note', 'note-editor'], ['tool-movie', 'movie-search']] as const) {
+  for (const [tool, field] of [['tool-note', 'note-editor'], ['tool-smart', 'movie-search']] as const) {
     await tapOn(page, page.getByTestId(tool))
+    if (tool === 'tool-smart') await page.getByRole('button', { name: 'Movies & TV' }).tap()
     await expect(page.getByTestId(field)).toBeVisible()
     // The tap's late mouse events land on the tool button after the card has focus.
     await page.waitForTimeout(400)

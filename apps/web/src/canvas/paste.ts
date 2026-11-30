@@ -1,5 +1,5 @@
 import { areaAt } from '../state/areas.ts'
-import { DEFAULT_SIZE, guessHeader, looksTabular, movieRefFromUrl, parseTsv, safeHref, tableFromGrid, tableColumns, type Card, type Id, type MovieRef, type Vec } from '@doggynote/core'
+import { DEFAULT_SIZE, guessHeader, looksTabular, smartUrl, parseTsv, safeHref, tableFromGrid, tableColumns, type Card, type Id, type Vec } from '@doggynote/core'
 import { COPY } from '@doggynote/theme'
 import { createCard, createNoteWithText, type Placement } from '../state/actions.ts'
 import { importImage } from '../state/assets.ts'
@@ -49,15 +49,6 @@ export function addLink(url: string, place: Placement, onBoard?: Id, title?: str
   return id
 }
 
-/** A TMDB or IMDb link: a movie card that fetches its own details. */
-export function addMovie(ref: MovieRef, place: Placement, onBoard?: Id): Id {
-  const content = 'imdbId' in ref ? { kind: 'movie', title: '', imdbId: ref.imdbId, status: 'pending' } : { kind: ref.kind, tmdbId: ref.tmdbId, title: '', status: 'pending' }
-  const id = createCard('movie', place, { content, edit: false, boardId: onBoard })
-  // Once it has its poster (and its height), bring the whole card into view.
-  void resolveMovie(id).then(() => onBoard || requestAnimationFrame(() => requestAnimationFrame(() => revealCard(id))))
-  return id
-}
-
 /** Tab-separated text (copied from a spreadsheet) becomes a table card, its first row the column names if it reads like names. */
 export function addTable(text: string, place: Placement, onBoard?: Id): Id {
   const grid = parseTsv(text)
@@ -73,9 +64,14 @@ export function addText(text: string, at: Vec, onBoard?: Id, title?: string) {
   if (!t) return
   if (looksTabular(text)) return void addTable(text, { at }, onBoard)
   const href = safeHref(t)
-  const movie = href && !/\s/.test(t) ? movieRefFromUrl(href) : null
-  if (movie) addMovie(movie, { at }, onBoard)
-  else if (href && !/\s/.test(t)) addLink(href, { at }, onBoard, title)
+  const source = href && !/\s/.test(t) ? smartUrl(href) : null
+  if (source) {
+    const id = createCard(source.type, { at }, { content: source.content, edit: false, boardId: onBoard })
+    if (source.type === 'movie') {
+      // The poster changes the height after creation.
+      void resolveMovie(id).then(() => onBoard || requestAnimationFrame(() => requestAnimationFrame(() => revealCard(id))))
+    }
+  } else if (href && !/\s/.test(t)) addLink(href, { at }, onBoard, title)
   else if (onBoard) createCard('note', { at }, { content: { md: t }, edit: false, boardId: onBoard })
   else createNoteWithText(t, { at })
 }

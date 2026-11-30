@@ -11,7 +11,7 @@ export const [cardContextOpen, setCardContextOpen] = createSignal(false)
 export const [camera, setCamera] = createSignal<Camera>({ x: -200, y: -150, zoom: 1 })
 export const [viewport, setViewport] = createSignal({ width: 1, height: 1, left: 0, top: 0 })
 /** Line tool: next two card clicks create a connection. */
-export const [connectMode, setConnectMode] = createSignal<{ from: Id | null } | null>(null)
+export const [connectMode, setConnectMode] = createSignal<{ from: Id | null; itemId?: Id; side?: 'left' | 'right' } | null>(null)
 /** Mouse: the one connector handle the pointer is near, as `cardId:side` ('' for none). */
 export const [nearHandle, setNearHandle] = createSignal('')
 export const [trashOpen, setTrashOpen] = createSignal(false)
@@ -41,6 +41,15 @@ export function onFlushEdit(fn: (id: Id) => void) { editFlushers.add(fn); return
 export function flushEdit() { const id = editingId(); if (id) for (const flush of editFlushers) flush(id) }
 let checkpointTimer: ReturnType<typeof setInterval> | null = null
 let checkpointSnapshot: Record<Id, Partial<Obj>> = {}
+
+/** A checklist's planning fields are discovered as rows are edited or removed. */
+export function editFields(id: Id, patch: Partial<Obj>) {
+  const initial = editSnapshot?.[id]
+  if (!initial) return
+  const added = Object.keys(patch).filter(key => !(key in initial))
+  Object.assign(initial, doc.snapshot(id, added))
+  doc.transient(id, patch)
+}
 
 export function checkpointEdit() {
   if (!editSnapshot) return
