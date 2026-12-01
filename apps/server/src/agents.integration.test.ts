@@ -472,3 +472,92 @@ it('a connection uploads its own images and places them only once every renditio
     expect(card.content.assetId).toBe(assetId)
   } finally { f.sql.close() }
 })
+
+it('scopes board lists and pages active, visible objects with an exclusive id cursor', async () => {
+  const f = await fixture()
+  try {
+    const add = f.sql.prepare('INSERT INTO objects(id,kind,board_id,data,seq,updated_at,owner_id) VALUES(?,?,?,?,2,1,?)')
+    for (let i = 0; i < 198; i++) {
+      const id = `item-${String(i).padStart(3, '0')}`
+      add.run(id, 'card', 'root', JSON.stringify(f.card(id, 'item')), null)
+    }
+    for (const [id, patch, owner] of [
+      ['a-buried', { deletedAt: 1 }, null], ['a-purged', { purged: true }, null],
+      ['a-private', {}, 'other'], ['s-mine', {}, 'rex'], ['z-last', {}, null],
+    ] as const) add.run(id, 'card', 'root', JSON.stringify({ ...f.card(id, id), ...patch }), owner)
+    add.run('unrelated', 'board', null, JSON.stringify({ id: 'unrelated', kind: 'board', title: 'Another board', parentId: null }), null)
+    add.run('a-elsewhere', 'card', 'unrelated', JSON.stringify({ ...f.card('a-elsewhere', 'item'), boardId: 'unrelated' }), null)
+    const read = async (path: string) => (await f.request(path, undefined, f.token)).json() as Promise<{ boards: { object: { id: string } }[]; objects: { object: { id: string } }[]; nextCursor: string | null }>
+    expect((await read('/agent/boards?query=oO')).boards.map(b => b.object.id)).toEqual(['root'])
+    expect((await read('/agent/boards/root?metadata=1'))).toMatchObject({ board: { object: { id: 'root' } }, objects: [], nextCursor: null })
+    const first = await read('/agent/boards/root')
+    expect(first.objects).toHaveLength(200)
+    expect(first.objects[0].object.id).toBe('item-000')
+    expect(first.objects[198].object.id).toBe('root')
+    expect(first.nextCursor).toBe('s-mine')
+    expect(await read('/agent/boards/root?after=s-mine')).toMatchObject({ objects: [{ object: { id: 'z-last' } }], nextCursor: null })
+  } finally { f.sql.close() }
+})
+
+it('stages relative image grids once, retaining their placement after the board changes', async () => {
+  const f = await fixture()
+  try {
+    const assetId = crypto.randomUUID()
+    await f.request('/agent/uploads', { assetId }, f.token)
+    for (const size of ['thumb', 'medium', 'full']) await f.putImage(`/agent/assets/${assetId}/${size}`, f.token)
+    const image = { ...f.card('new-image', ''), type: 'image', x: 12, y: 15, content: { assetId, width: 200, height: 100 } }
+    const proposal = { idempotencyKey: 'image-grid-retry', label: 'Images', placeImagesBelowBoard: 'root', operations: [{ action: 'create', object: image }] }
+    const add = f.sql.prepare("INSERT INTO objects(id,kind,board_id,data,seq,updated_at,owner_id) VALUES(?,'card','root',?,2,1,?)")
+    for (const [id, patch, owner] of [
+      ['free', { x: -30, y: 70, h: 20 }, null], ['in-column', { x: -500, y: 5000, columnId: 'column' }, null],
+      ['in-area', { x: -500, y: 5000, areaId: 'area' }, null], ['buried', { x: -500, y: 5000, deletedAt: 1 }, null],
+      ['private', { x: -500, y: 5000 }, 'other'],
+    ] as const) add.run(id, JSON.stringify({ ...f.card(id, id), ...patch }), owner)
+    const staged = await f.request('/agent/proposals', proposal, f.token)
+    expect(staged.status).toBe(201)
+    const { id } = await staged.json() as { id: string }
+    const stored = f.sql.prepare('SELECT changes FROM agent_proposals WHERE id=?')
+    expect(JSON.parse(String(stored.get(id)!.changes))[0].after).toMatchObject({ x: -18, y: 185 })
+    f.sql.exec("UPDATE objects SET data=json_set(data,'$.y',800) WHERE id='free'")
+    expect(await (await f.request('/agent/proposals', proposal, f.token)).json()).toMatchObject({ id, status: 'pending' })
+    expect(JSON.parse(String(stored.get(id)!.changes))[0].after).toMatchObject({ x: -18, y: 185 })
+    expect((await f.request('/agent/proposals', { ...proposal, label: 'Different intent' }, f.token)).status).toBe(409)
+    const explicit = await f.request('/agent/proposals', { idempotencyKey: 'at-coordinates', label: 'Explicit', operations: proposal.operations }, f.token)
+    const fixed = await explicit.json() as { id: string }
+    expect(JSON.parse(String(stored.get(fixed.id)!.changes))[0].after).toMatchObject({ x: 12, y: 15 })
+  } finally { f.sql.close() }
+})
+
+it('recognizes the exact absolute image payload staged by a previous connector after upgrading', async () => {
+  const f = await fixture()
+  try {
+    const assetId = crypto.randomUUID()
+    await f.request('/agent/uploads', { assetId }, f.token)
+    for (const size of ['thumb', 'medium', 'full']) await f.putImage(`/agent/assets/${assetId}/${size}`, f.token)
+    const image = (i: number, x: number, y: number) => ({
+      ...f.card(`agent-img-${String(i).padStart(24, '0')}`, ''), type: 'image', x, y, createdAt: 0,
+      content: { assetId, width: 200, height: 100, caption: `Photo ${i}` },
+    })
+    const operations = (x: number, y: number) => [image(1, x, y), image(2, x + 124, y)].map(object => ({ action: 'create', object }))
+    const legacy = { idempotencyKey: 'upgrade-retry', label: 'Old images', operations: operations(-30, 170) }
+    const submit = (body: object) => f.request('/agent/proposals', body, f.token)
+    const { id } = await (await submit(legacy)).json() as { id: string }
+    const stored = f.sql.prepare('SELECT changes FROM agent_proposals WHERE id=?')
+    const original = stored.get(id)
+    expect(original).toBeDefined()
+    const retry = { ...legacy, operations: operations(0, 0), placeImagesBelowBoard: 'root' }
+    expect(await (await submit(retry)).json()).toMatchObject({ id })
+    expect(await (await submit({ ...legacy, placeImagesBelowBoard: false })).json()).toMatchObject({ id })
+    const changed = operations(0, 0)
+    changed[1].object.x++
+    expect((await submit({ ...retry, operations: changed })).status).toBe(409)
+    changed[1].object.x--
+    changed[1].object.content.caption = 'Changed photo'
+    expect((await submit({ ...retry, operations: changed })).status).toBe(409)
+    expect((await submit({ ...retry, label: 'Different' })).status).toBe(409)
+    expect(stored.get(id)).toEqual(original)
+    const modern = { ...legacy, idempotencyKey: 'explicit-key', placeImagesBelowBoard: false }
+    expect((await submit(modern)).status).toBe(201)
+    expect((await submit({ ...retry, idempotencyKey: modern.idempotencyKey })).status).toBe(409)
+  } finally { f.sql.close() }
+})

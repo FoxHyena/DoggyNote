@@ -1,5 +1,5 @@
 import { batch, createMemo, createRoot, createSignal } from 'solid-js'
-import { createStore, unwrap } from 'solid-js/store'
+import { createStore, reconcile, unwrap } from 'solid-js/store'
 import {
   HOME_BOARD_ID,
   POSITION_FIELDS,
@@ -174,8 +174,21 @@ const dirtyObjs = new Set<Id>()
 const dirtyOutbox = new Set<Id>()
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 const saves = new Set<Promise<void>>()
-const NOTE_JOURNAL = 'doggynote.note-reload'
-const DOCUMENT_JOURNAL = 'doggynote.document-reload'
+let NOTE_JOURNAL = 'doggynote.note-reload'
+let DOCUMENT_JOURNAL = 'doggynote.document-reload'
+
+export function bindJournal(owner: string, previousOwner: string | null) {
+  NOTE_JOURNAL = `doggynote.note-reload:${owner}`
+  DOCUMENT_JOURNAL = `doggynote.document-reload:${owner}`
+  if (owner !== previousOwner) return
+  try {
+    for (const key of ['doggynote.note-reload', 'doggynote.document-reload']) {
+      const value = sessionStorage.getItem(key)
+      if (value && !sessionStorage.getItem(`${key}:${owner}`)) sessionStorage.setItem(`${key}:${owner}`, value)
+      sessionStorage.removeItem(key)
+    }
+  } catch { /* IndexedDB remains the durable copy. */ }
+}
 const outboxDeletes = new Map<Id, number>()
 let journalRevision = 0
 
@@ -742,9 +755,7 @@ export async function load(opts: { persist: boolean; readOnly: boolean }) {
 
 /** Replace the whole document (share viewer). */
 export function loadSnapshot(rows: Obj[]) {
-  const map: Record<Id, Obj> = {}
-  for (const r of rows) map[r.id] = r
-  setState('objs', map)
+  setState('objs', reconcile(Object.fromEntries(rows.map(row => [row.id, row]))))
 }
 
 /** Reconcile a new permission snapshot without discarding authorized offline creations. */

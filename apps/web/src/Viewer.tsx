@@ -21,16 +21,19 @@ type Shared = { profiles?: Profile[]; rootBoardId: string; sharedBoards: string[
 export function Viewer(props: { token: string }) {
   const theme = createTheme()
   clearProfiles(false)
+  void doc.load({ persist: false, readOnly: true })
   onCleanup(installShortcuts({ readOnly: true }))
+  let generation = 0
   const [data, { refetch }] = createResource(async () => {
+    const request = ++generation
     let res: Shared
     try { res = await api<Shared>(`/api/share/${encodeURIComponent(props.token)}`) }
     catch (error) {
-      if (error instanceof ApiError && [403, 404, 410].includes(error.status)) { doc.loadSnapshot([]); clearProfiles(false); setShareToken(null) }
+      if (request === generation && error instanceof ApiError && [403, 404, 410].includes(error.status)) { doc.loadSnapshot([]); clearProfiles(false); setShareToken(null) }
       throw error
     }
+    if (request !== generation) return res
     setShareToken(props.token)
-    await doc.load({ persist: false, readOnly: true })
     installProfiles(res.profiles ?? [], false)
     doc.loadSnapshot(res.objects)
     setRootBoard(res.rootBoardId)
@@ -40,7 +43,7 @@ export function Viewer(props: { token: string }) {
     const refresh = () => { if (document.visibilityState === 'visible') void refetch() }
     const timer = setInterval(refresh, 10_000)
     window.addEventListener('focus', refresh)
-    onCleanup(() => { clearInterval(timer); window.removeEventListener('focus', refresh); setShareToken(null); clearProfiles(false) })
+    onCleanup(() => { generation++; clearInterval(timer); window.removeEventListener('focus', refresh); setShareToken(null); clearProfiles(false) })
   })
 
   const notFoundMsg = () => (data.error instanceof ApiError ? data.error.message : "Couldn't load this board.")

@@ -3,6 +3,7 @@ import { noteMarkdown, parseMarkdown, toggleTask, type Card } from '@doggynote/c
 import * as doc from '../state/doc.ts'
 import { camera, editIsNewCard, endEdit, onEndEdit, onFlushEdit } from '../state/ui.ts'
 import { RichText } from '../editor/RichText.tsx'
+import { cardEl } from '../canvas/layout.ts'
 import { takeEditCaret } from '../canvas/Canvas.tsx'
 import type { CardProps } from '../canvas/CardView.tsx'
 import type { FormatCommand, NoteEditor as Editor } from '../editor/codemirror.ts'
@@ -34,6 +35,38 @@ export function NoteCard(props: CardProps<'note'>) {
 /** The note being edited, for formatting controls outside the card (the touch edit dock). */
 export const [activeNoteEditor, setActiveNoteEditor] = createSignal<Editor | null>(null)
 
+/** Keep the keyboard up on press. A swipe across the dock or a cancelled tap must not edit the note. */
+export function formatButtonEvents(cmd: FormatCommand) {
+  let press: { id: number; x: number; y: number } | null = null
+  const isTap = (e: PointerEvent) => press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 8
+  const cancel = (e: PointerEvent) => { if (press?.id === e.pointerId) press = null }
+  return {
+    onPointerDown(e: PointerEvent) {
+      if (e.button !== 0 || !e.isPrimary) return
+      e.preventDefault()
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    },
+    onPointerMove(e: PointerEvent) { if (!isTap(e)) cancel(e) },
+    onPointerCancel: cancel,
+    onPointerLeave: cancel,
+    onPointerUp(e: PointerEvent) {
+      const button = e.currentTarget as HTMLButtonElement
+      if (isTap(e) && button.contains(document.elementFromPoint(e.clientX, e.clientY))) activeNoteEditor()?.run(cmd)
+      cancel(e)
+    },
+    // Keyboard and assistive activation dispatch click without a pointer sequence.
+    onClick(e: MouseEvent) { if (e.detail === 0) activeNoteEditor()?.run(cmd) },
+  }
+}
+
+/** Leave the formatting controls at the same text selection. */
+export function handleFormatKey(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  e.preventDefault()
+  e.stopPropagation()
+  activeNoteEditor()?.view.focus()
+}
+
 export const FORMAT: { cmd: FormatCommand; label: string; title: string }[] = [
   { cmd: 'bold', label: 'B', title: 'Bold: **text** (⌘B)' },
   { cmd: 'italic', label: 'I', title: 'Italic: _text_ (⌘I)' },
@@ -52,6 +85,11 @@ function NoteEditor(props: { card: Card<'note'> }) {
   let disposed = false
   let shared: ReturnType<typeof noteAwareness> | null = null
   const id = props.card.id
+  const exitToCard = () => {
+    endEdit()
+    const target = cardEl(id) ?? document.querySelector<HTMLElement>('.viewport')
+    target?.focus({ preventScroll: true })
+  }
   onCleanup(onFlushEdit((active) => { if (active === id) editor?.flush() }))
 
   // Keys that arrive before ProseMirror has mounted land in this buffer as a
@@ -97,7 +135,11 @@ function NoteEditor(props: { card: Card<'note'> }) {
       onComposition: (active) => { doc.setNoteComposing(id, active); if (!active) updateAwareness() },
       placeAt: rel ? { x: box.left + rel.x * z, y: box.top + rel.y * z } : undefined,
       onChange: () => {}, // yCollab writes through the document's durable update listener.
-      onExit: () => endEdit(),
+      onExit: exitToCard,
+      onFormat: () => {
+        const bar = touch() ? document.querySelector('.edit-dock-tools') : cardEl(id)?.querySelector('.format-bar')
+        bar?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+      },
     })
     setActiveNoteEditor(editor)
     buffer.remove()
@@ -110,7 +152,7 @@ function NoteEditor(props: { card: Card<'note'> }) {
       else if (a === 'indent' || a === 'outdent') editor.run(a)
       else editor.typeText(a.text)
     }
-    if (exit) endEdit()
+    if (exit) exitToCard()
   })
   onCleanup(() => {
     disposed = true
@@ -123,17 +165,15 @@ function NoteEditor(props: { card: Card<'note'> }) {
   return (
     <>
       <Show when={!touch()}>
-      <div class="format-bar" data-nodrag data-testid="format-bar">
+      <div class="format-bar" role="toolbar" aria-label="Formatting" onKeyDown={handleFormatKey} data-nodrag data-testid="format-bar">
         <For each={FORMAT}>
           {(f) => (
             <button
               class={`fmt fmt-${f.cmd}`}
               data-testid={`fmt-${f.cmd}`}
               title={f.title}
-              onPointerDown={(e) => {
-                e.preventDefault()
-                editor?.run(f.cmd)
-              }}
+              aria-label={f.title.split(':')[0]}
+              {...formatButtonEvents(f.cmd)}
             >
               {f.label}
             </button>

@@ -1,4 +1,5 @@
 import { seedCards } from './touch.ts'
+import { columnFixture } from './column-fixture.ts'
 import { FIXTURES } from './ports.ts'
 import { postSync } from './helpers.ts'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -172,6 +173,43 @@ test('export is not offered for nothing', async ({ page }) => {
   await expect(page.getByTestId('export-scope-selection')).toBeDisabled()
   await page.getByTestId('export-go').click()
   await expect(page.getByTestId('export-error')).toContainText('empty')
+})
+
+test('export a selected column member without its column or siblings', async ({ page }) => {
+  const { kids } = await columnFixture(page, 3)
+  const member = page.locator(`[data-card-id="${kids[1]!.id}"]`)
+  await member.click()
+  await expect(member).toHaveClass(/selected/)
+  const size = await member.evaluate(el => ({ w: (el as HTMLElement).offsetWidth, h: (el as HTMLElement).offsetHeight }))
+  const png = await exportWith(page, { scope: 'selection', scale: '1', background: 'transparent' })
+  const out = await inspect(page, png, [[2, 2], [PAD + 12, PAD + 10], [PAD + 12, PAD - 8]])
+  expect([out.width, out.height]).toEqual([size.w + 2 * PAD, size.h + 2 * PAD])
+  expect(out.px.map(pixel => pixel[3])).toEqual([0, 255, 0])
+  await expect(member).toHaveClass(/selected/)
+})
+
+test('mixed exports preserve a column member’s stacking above overlapping free cards', async ({ page }) => {
+  const { col, outside, kids } = await columnFixture(page, 1)
+  const member = page.locator(`[data-card-id="${kids[0]!.id}"]`)
+  const position = await member.evaluate(el => {
+    const r = el.getBoundingClientRect(), world = el.closest('.world')!.getBoundingClientRect()
+    return { x: Math.round(r.left - world.left), y: Math.round(r.top - world.top) }
+  })
+  const changes = [
+    { id: col, patch: { z: 10 } },
+    { id: kids[0]!.id, patch: { color: 'sky' } },
+    { id: outside, patch: { x: position.x + 90, y: position.y + 15, z: 2, color: 'ball' } },
+  ]
+  expect((await postSync(page.request, { data: { changes } })).ok()).toBe(true)
+  await page.reload()
+  // Select the exposed tip of the lower card, then the overlapping member.
+  await page.locator(`[data-card-id="${outside}"]`).click({ position: { x: 245, y: 10 } })
+  await member.click({ position: { x: 12, y: 14 }, modifiers: ['Shift'] })
+  await expect(page.locator('.card.selected')).toHaveCount(2)
+  const png = await exportWith(page, { scope: 'selection', scale: '1', background: 'transparent' })
+  const { px } = await inspect(page, png, [[PAD + 145, PAD + 35], [PAD + 310, PAD + 45]])
+  expect(near(px[0], await cssColor(page, '--dn-card-sky-bg'))).toBe(true)
+  expect(near(px[1], await cssColor(page, '--dn-card-ball-bg'))).toBe(true)
 })
 
 for (const theme of ['light', 'dark']) {

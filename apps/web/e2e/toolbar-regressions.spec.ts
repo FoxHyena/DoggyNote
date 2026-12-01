@@ -25,9 +25,12 @@ test('Backspace edits the board title and never buries a selected card', async (
 test('a tool dragged from a scrolling toolbar stays visible over the board', async ({ page }) => {
   // Short enough that the toolbar scrolls, which used to clip the drag chip to it.
   await page.setViewportSize({ width: 1280, height: 560 })
-  const toolbar = page.locator('aside.toolbar')
+  const toolbar = page.locator('.toolbar-scroll')
   expect(await toolbar.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
 
+  for (const tool of ['tool-stickers', 'tool-image', 'tool-upload', 'tool-trash']) {
+    await expect(page.getByTestId(tool)).toBeInViewport({ ratio: 1 })
+  }
   const before = await cards(page).count()
   const from = (await page.getByTestId('tool-note').boundingBox())!
   const to = await at(page, 0.5, 0.5)
@@ -51,4 +54,27 @@ test('a tool dragged from a scrolling toolbar stays visible over the board', asy
   await page.mouse.up()
   await expect(ghost).toHaveCount(0)
   await expect(cards(page)).toHaveCount(before + 1)
+})
+
+test('Buried bones keeps keyboard actions on its focused controls', async ({ page }) => {
+  const note = await addNote(page, 'Keep this selection')
+  await page.getByTestId('tool-trash').click()
+  const close = page.getByTestId('trash-panel').getByRole('button', { name: 'Close' })
+  await expect(close).toBeFocused()
+  await close.press('Delete')
+  await expect(note).toHaveClass(/selected/)
+  await expect(page.getByTestId('trash-item')).toHaveCount(0)
+  await close.press('Enter')
+  await expect(page.getByTestId('trash-panel')).toBeHidden()
+  await expect(page.getByTestId('note-editor')).toHaveCount(0)
+})
+
+test('browser zoom stays native on the board title', async ({ page }) => {
+  await page.getByTestId('board-name').click()
+  const input = page.getByTestId('board-name-input')
+  for (const key of ['=', '-', '0']) {
+    const native = await input.evaluate((el, key) => el.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true })), key)
+    expect(native).toBe(true)
+  }
+  await expect(page.getByTestId('zoom')).toHaveText('100%')
 })

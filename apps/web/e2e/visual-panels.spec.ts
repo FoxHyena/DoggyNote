@@ -32,6 +32,14 @@ async function headerCoversTop(panel: Locator, selector: string) {
     const header = element.querySelector<HTMLElement>(headingSelector)!
     const outer = element.getBoundingClientRect(), heading = header.getBoundingClientRect()
     const top = outer.top + element.clientTop
+    const grip = element.querySelector<HTMLElement>('.sheet-grip')
+    const body = element.querySelector<HTMLElement>('.share-content')
+    if (grip?.offsetHeight && body && getComputedStyle(body).overflowY === 'auto') {
+      // On phones the grip and header are fixed siblings of the scrolling form.
+      const handle = grip.getBoundingClientRect()
+      return Math.abs(handle.top - top) <= 1 && heading.top >= handle.bottom - 1
+        && body.getBoundingClientRect().top >= heading.bottom - 1
+    }
     if (heading.top > top + 1) return false
     // Test the painted top strip at multiple columns, rather than only header visibility.
     return [0.15, 0.5, 0.85].every((fraction) => {
@@ -39,7 +47,6 @@ async function headerCoversTop(panel: Locator, selector: string) {
       const hit = document.elementFromPoint(x, top + 2)
       // The phone grip intentionally owns hit testing above the opaque header.
       // It must still have header material behind it, never scrolled row text.
-      const grip = element.querySelector('.sheet-grip')
       const onGrip = !!grip && (hit === grip || (!!hit && grip.contains(hit)))
       return !!hit && (hit === header || header.contains(hit) || (onGrip && heading.left <= x && heading.right >= x && heading.bottom > top + 2))
     })
@@ -73,7 +80,11 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(panel.getByTestId('share-member')).toHaveCount(12)
       await contained(panel, page)
       await shot(page, info, `sharing-${theme}-${width}.png`)
-      await panel.evaluate((element) => { element.scrollTop = element.scrollHeight })
+      await panel.evaluate(element => {
+        const body = element.querySelector<HTMLElement>('.share-content')!
+        const scroller = getComputedStyle(body).overflowY === 'auto' ? body : element
+        scroller.scrollTop = scroller.scrollHeight
+      })
       await expect(panel.getByRole('button', { name: 'Close sharing' })).toBeInViewport()
       await headerCoversTop(panel, '.share-head')
       const actions = panel.locator('.share-actions').last()

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
-import { captionFor, collectImages, gridLayout, placeBelow, processImage, stableUuid } from './images.ts'
+import { captionFor, collectImages, gridLayout, processImage, stableUuid } from './images.ts'
 
 const png = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: { r: 200, g: 120, b: 40 } } }).png().toBuffer()
 
@@ -21,6 +21,7 @@ describe('collectImages', () => {
       const named = await collectImages([join(dir, 'notes.txt'), join(dir, 'missing.png'), join(dir, 'ref1.webp'), dir], false)
       expect(named.skipped.map((s) => s.reason)).toEqual([expect.stringContaining('not a supported image'), 'not found'])
       expect(named.files.filter((f) => f.endsWith('ref1.webp'))).toHaveLength(1)
+      await expect(collectImages([join(dir, 'notes.txt', 'nested.png')], false)).rejects.toMatchObject({ code: 'ENOTDIR' })
     } finally { await rm(dir, { recursive: true }) }
   })
 })
@@ -31,6 +32,12 @@ describe('processImage', () => {
     expect(out).toMatchObject({ width: 800, height: 400 })
     const sizes = await Promise.all(out.renditions.map(async (r) => ({ ...(await sharp(r.bytes).metadata()), size: r.size, type: r.type })))
     expect(sizes.map((s) => [s.size, s.width, s.height, s.type])).toEqual([['thumb', 256, 128, 'image/webp'], ['small', 640, 320, 'image/webp'], ['medium', 800, 400, 'image/webp'], ['full', 800, 400, 'image/webp']])
+  })
+  it('only encodes missing renditions on retries and retains image dimensions', async () => {
+    const input = await png(240, 100)
+    const partial = await processImage(input, 'photo.png', ['thumb', 'medium', 'full'])
+    expect(partial.renditions.map(r => r.size)).toEqual(['small'])
+    expect(await processImage(input, 'photo.png', ['thumb', 'small', 'medium', 'full'])).toEqual({ width: 240, height: 100, renditions: [] })
   })
   it('applies EXIF rotation to the size and pixels, and keeps JPEGs as JPEG', async () => {
     const turned = await sharp(await png(300, 100)).jpeg().withMetadata({ orientation: 6 }).toBuffer()
@@ -58,10 +65,6 @@ describe('layout and ids', () => {
   })
   it('leaves room for captions under each row', () => {
     expect(gridLayout([{ width: 100, height: 100 }, { width: 100, height: 100 }], { x: 0, y: 0, columns: 1, cardWidth: 100, gap: 10, extra: 40 }).map((s) => s.y)).toEqual([0, 150])
-  })
-  it('starts under the existing free cards', () => {
-    expect(placeBelow([])).toEqual({ x: 0, y: 0 })
-    expect(placeBelow([{ kind: 'board' }, { kind: 'card', x: 50, y: 0, h: 100 }, { kind: 'card', x: -20, y: 300, h: 40 }, { kind: 'card', x: -999, y: 5000, h: 10, columnId: 'c' }])).toEqual({ x: -20, y: 420 })
   })
   it('makes stable UUID-shaped ids that differ by secret and content', async () => {
     const a = await stableUuid('token', 'image')

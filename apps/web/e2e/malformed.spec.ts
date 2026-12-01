@@ -58,7 +58,7 @@ test('a board with malformed objects still opens, and colours can’t inject CSS
   await expect(page.getByTestId('lod-layer')).toBeVisible()
   await page.waitForTimeout(300)
   expect(errors).toEqual([])
-  await page.keyboard.press(`${MOD}+0`)
+  await page.getByTestId('canvas').press(`${MOD}+0`)
   await expect(cardByText(page, 'Still here')).toBeVisible()
 
   // Navigation and the malformed child board still work.

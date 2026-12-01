@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { clearProfiles, commentAuthorName, installProfiles, startProfiles } from './profiles.ts'
+import { clearProfiles, commentAuthorName, installProfiles, profileRevision, startProfiles } from './profiles.ts'
 
 let values: Map<string, string>
 beforeEach(() => {
@@ -15,11 +15,13 @@ afterEach(() => { clearProfiles(); vi.unstubAllGlobals() })
 
 it('restores offline identities only for the same signed-in account', () => {
   startProfiles('alice')
-  installProfiles([{ id: 'friend', username: 'friend', displayName: 'Friendly Pup 🐾' }])
+  installProfiles([{ id: 'friend', username: 'friend', displayName: 'Friendly Pup 🐾' }], true, 'revision-1')
   clearProfiles(false)
   startProfiles('alice')
+  expect(profileRevision()).toBe('revision-1')
   expect(commentAuthorName('friend', 'Saved author')).toBe('Friendly Pup 🐾')
   startProfiles('bob')
+  expect(profileRevision()).toBe('')
   expect(commentAuthorName('friend', 'Saved author')).toBe('Saved author')
   expect(values.has('doggynote.profiles')).toBe(false)
 })

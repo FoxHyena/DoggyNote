@@ -83,7 +83,8 @@ test('reopening 101 pending photos opens the board while uploads wait, then fini
     await page.reload()
     await expect(cardByText(page, 'Still usable during a big upload')).toBeVisible()
     resume()
-    await waitForSync(page)
+    // 101 photos each send four authenticated rendition requests.
+    await waitForSync(page, 60_000)
     const { objects } = await pullAllObjects(page.request)
     expect(objects.filter((object) => object.boardId === board && object.type === 'image')).toHaveLength(101)
     expect(objects.some((object) => object.boardId === board && object.content?.md === 'Still usable during a big upload')).toBe(true)

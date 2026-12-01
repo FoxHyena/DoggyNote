@@ -6,6 +6,7 @@ import { api } from '../state/api.ts'
 import { openPreview, proposalsChanged, type Badge, type ProposalDetail } from '../state/preview.ts'
 import { showToast } from '../state/toast.ts'
 import { syncNow } from '../state/sync.ts'
+import { syncPendingChanges } from '../state/syncPending.ts'
 import { endEdit } from '../state/ui.ts'
 import * as doc from '../state/doc.ts'
 import { BoardIconSvg, Icon } from './icons.tsx'
@@ -91,11 +92,12 @@ function ProposalPanel(props: { proposals: Summary[]; loading: boolean; failed: 
   createEffect(() => { if (!selected() && props.proposals.length === 1) setSelected(props.proposals[0].id) })
   const titleOf = (objects: Obj[]) => (id: string) => boardDisplayTitle((objects.find((o) => o.id === id && o.kind === 'board') as { id: string; title?: string } | undefined) ?? doc.getBoard(id), 'Board')
   async function decide(action: 'approve' | 'reject' | 'reverse') {
-    if (!selected() || busy()) return
+    const proposalId = selected()
+    if (!proposalId || busy()) return
     setBusy(true); setError(null)
     try {
-      if (action !== 'reject') { endEdit(); await syncNow(); if (doc.outboxSize()) throw new Error('Your local edits are still waiting to sync. Reconnect and try again.') }
-      await api(`/api/agent-proposals/${selected()}/${action}`, { method: 'POST', json: {} })
+      if (action !== 'reject') { endEdit(); await syncPendingChanges() }
+      await api(`/api/agent-proposals/${proposalId}/${action}`, { method: 'POST', json: {} })
       if (action !== 'reject') await syncNow()
       await props.onRefresh(); await refetch()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not update this proposal') } finally { setBusy(false) }

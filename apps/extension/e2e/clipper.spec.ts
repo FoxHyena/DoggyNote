@@ -54,15 +54,45 @@ test('hover, capture, choose a board, save, restart, and open the board Inbox', 
     await source.mouse.click(r!.x + 35, r!.y + 18)
     const panel = await context.newPage()
     await panel.setViewportSize({ width: 360, height: 800 })
+    // Delay the first destination lookup. Image preparation works independently.
+    await panel.addInitScript(() => {
+      if (location.protocol !== 'chrome-extension:' || sessionStorage.getItem('board-delay-tested')) return
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime)
+      const wait = new Promise<void>(resolve => window.addEventListener('resume-board-list', () => resolve(), { once: true }))
+      chrome.runtime.sendMessage = ((message: { type: string }) => {
+        if (message.type !== 'boards') return send(message)
+        const count = Number(sessionStorage.getItem('board-lookups') || '0')
+        sessionStorage.setItem('board-lookups', String(count + 1))
+        return wait.then(() => send(message))
+      }) as typeof chrome.runtime.sendMessage
+    })
     await panel.goto(`chrome-extension://${CLIPPER_EXTENSION_ID}/sidepanel.html`)
     await expect(panel.locator('.preview')).toBeVisible()
+    const previewUrl = await panel.locator('.preview').getAttribute('src')
+    await panel.evaluate(() => { sessionStorage.setItem('board-delay-tested', '1'); window.dispatchEvent(new Event('resume-board-list')) })
     expect(await source.locator('#art').evaluate((el: HTMLImageElement) => el.currentSrc)).toBe(`${sourceBase}/responsive.png`)
     expect(await panel.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'state' })).value.capture.source.imageUrl)).toBe(`${sourceBase}/responsive.png`)
     await expect(panel.getByLabel('Save to board', { exact: true }).locator(`option[value="${duplicateId}"]`)).toContainText(`Other references / ${title}`)
+    const picker = panel.getByLabel('Save to board', { exact: true })
+    await picker.selectOption(duplicateId)
+    // The board disappears after selection. A failed save should refresh just
+    // destinations, keeping this exact image ready for a different board.
+    const buried = await context.request.post(`${base}/api/sync`, {
+      headers: { 'x-doggynote-protocol': '4' },
+      data: { changes: [{ id: duplicateId, patch: { deletedAt: Date.now() } }] },
+    })
+    expect(buried.ok()).toBe(true)
+    await panel.getByRole('button', { name: `Save to ${title}`, exact: true }).click()
+    await expect(picker.locator(`option[value="${duplicateId}"]`)).toHaveCount(0)
+    await expect(picker).toHaveValue('')
+    await expect(panel.locator('.preview')).toHaveAttribute('src', previewUrl!)
     await panel.getByLabel('Save to board', { exact: true }).selectOption(boardId)
     await panel.screenshot({ path: 'test-results/clipper-preview.png' })
+    const lookups = await panel.evaluate(() => sessionStorage.getItem('board-lookups'))
     await panel.getByRole('button', { name: `Save to ${title}`, exact: true }).click()
     await expect(panel.locator('.saved')).toContainText(`Saved to ${title}`)
+    await expect(panel.locator('.preview')).toHaveAttribute('src', previewUrl!)
+    expect(await panel.evaluate(() => sessionStorage.getItem('board-lookups'))).toBe(lookups)
     console.info('Clipper: initial capture saved')
     await panel.screenshot({ path: 'test-results/clipper-saved.png' })
     const destination = await context.newPage()
@@ -76,7 +106,7 @@ test('hover, capture, choose a board, save, restart, and open the board Inbox', 
       const db = await new Promise<IDBDatabase>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error) })
       await new Promise<void>((resolve) => {
         const tx = db.transaction('drafts', 'readwrite'), store = tx.objectStore('drafts'), read = store.get('current')
-        read.onsuccess = () => { const draft = read.result; draft.capture.status = 'saving'; store.put(draft, 'current') }
+        read.onsuccess = () => { const draft = read.result; draft.capture.status = 'saving'; store.put(draft, 'current'); store.delete('info') }
         tx.oncomplete = () => resolve()
       })
       db.close()
@@ -134,7 +164,7 @@ test('hover, capture, choose a board, save, restart, and open the board Inbox', 
     await panel.reload()
     await expect(panel.locator('.preview')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Retry boards' })).toBeVisible()
-    await panel.screenshot({ path: '../web/.impeccable/review/clipper/clipper-offline.png', animations: 'disabled' })
+    await panel.screenshot({ path: 'test-results/clipper-offline.png', animations: 'disabled' })
     await context.setOffline(false)
     await expect(panel.getByRole('button', { name: `Save to ${title}`, exact: true })).toBeEnabled()
     await panel.getByRole('button', { name: `Save to ${title}`, exact: true }).click()

@@ -18,7 +18,10 @@ export async function collectImages(paths: string[], recursive: boolean): Promis
   const files: string[] = [], skipped: Skipped[] = []
   const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
   async function visit(path: string, top: boolean) {
-    const info = await stat(path).catch(() => null)
+    const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
     if (!info) { skipped.push({ path, reason: 'not found' }); return }
     if (info.isDirectory()) {
       if (!top && !recursive) return
@@ -36,8 +39,8 @@ export async function collectImages(paths: string[], recursive: boolean): Promis
 export type Rendition = { size: AssetSize; type: string; bytes: Buffer }
 export type Processed = { width: number; height: number; renditions: Rendition[] }
 
-/** Decodes one image and makes the four renditions the app expects. EXIF rotation is applied. */
-export async function processImage(input: Buffer, name: string): Promise<Processed> {
+/** Reads the dimensions and encodes only the renditions still needed by the app. EXIF rotation is applied. */
+export async function processImage(input: Buffer, name: string, stored: readonly string[] = []): Promise<Processed> {
   const meta = await sharp(input, { limitInputPixels: MAX_PIXELS }).metadata()
   if (!meta.width || !meta.height) throw new Error('could not read the image size')
   const turned = (meta.orientation ?? 1) >= 5
@@ -46,6 +49,7 @@ export async function processImage(input: Buffer, name: string): Promise<Process
   const jpeg = meta.format === 'jpeg'
   const renditions: Rendition[] = []
   for (const [size, max] of Object.entries(SIZES) as [AssetSize, number][]) {
+    if (stored.includes(size)) continue
     // Animated GIFs keep their original bytes at full size, as in the app.
     if (size === 'full' && meta.format === 'gif') {
       if (input.byteLength > MAX_IMAGE_BYTES) throw new Error('GIF is over the 15 MB limit')
@@ -88,13 +92,6 @@ export function gridLayout(sizes: { width: number; height: number }[], opts: { x
     y += tallest + opts.gap
   }
   return out
-}
-
-/** Where to start a new grid: under everything already on the board, lined up with its left edge. */
-export function placeBelow(objects: { kind?: string; x?: number; y?: number; h?: number; columnId?: string | null; areaId?: string | null }[]): { x: number; y: number } {
-  const cards = objects.filter((o) => o.kind === 'card' && !o.columnId && !o.areaId && Number.isFinite(o.x) && Number.isFinite(o.y))
-  if (!cards.length) return { x: 0, y: 0 }
-  return { x: Math.min(...cards.map((o) => o.x!)), y: Math.max(...cards.map((o) => o.y! + (o.h ?? 0))) + 80 }
 }
 
 /** "IMG_0042.jpeg" → "IMG_0042" */

@@ -32,13 +32,13 @@ test('500 sticker overlays share the overview atlas, cull at detail, and pause o
     return { id: crypto.randomUUID(), kind: 'sticker', boardId: id, x: i % 25 * 200, y: Math.floor(i / 25) * 200, w: 140, angle: (i % 7 - 3) * 8, z: i, createdAt: Date.now(), content: { assetId, stickerId, packName, emoji, width, height, format } }
   })
   for (let i = 0; i < objects.length; i += 200) expect((await postSync(page.request, { data: { changes: objects.slice(i, i + 200).map((o) => ({ id: o.id, patch: o })) } })).ok()).toBe(true)
-  await page.reload(); await expect(page.getByTestId('canvas')).toBeVisible(); await page.keyboard.press('ControlOrMeta+1'); await expect(page.getByTestId('lod-layer')).toBeVisible()
+  await page.reload(); await expect(page.getByTestId('canvas')).toBeVisible(); await page.getByTestId('canvas').press('ControlOrMeta+1'); await expect(page.getByTestId('lod-layer')).toBeVisible()
   await expect(page.getByTestId('placed-sticker')).toHaveCount(0)
   await expect.poll(async () => Number(await page.getByTestId('lod-layer').getAttribute('data-thumbs'))).toBeGreaterThanOrEqual(12)
   const box = (await page.getByTestId('canvas').boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   const overview = await frames(page)
-  await page.keyboard.press('ControlOrMeta+0')
+  await page.getByTestId('canvas').press('ControlOrMeta+0')
   // Count once the zoom animation lands: mid-flight frames show more of the board.
   await expect(page.getByRole('button', { name: 'Zoom: 100%' })).toBeVisible()
   // Allow the culling grid's 256px quantization, 160px overscan and the
@@ -133,6 +133,6 @@ test('a board full of animated stickers plays at most twelve at once and keeps p
   expect(sample.samples).toBeGreaterThan(30)
   expect(sample.p95).toBeLessThan(33.4)
   // Overview draws stills only.
-  await page.keyboard.press('ControlOrMeta+1'); await expect(page.getByTestId('lod-layer')).toBeVisible()
+  await page.getByTestId('canvas').press('ControlOrMeta+1'); await expect(page.getByTestId('lod-layer')).toBeVisible()
   await expect(page.locator('.sticker-animation canvas, .sticker-animation video')).toHaveCount(0)
 })

@@ -131,7 +131,7 @@ test('pointer drag commits once; outside drop and Escape cancel; rotated resize 
   expect((await stickerState(page)).w).not.toBe(rotated.w)
   await page.getByTestId('undo').click(); expect(await stickerState(page)).toEqual(rotated)
   await page.getByTestId('redo').click()
-  await page.keyboard.press(`${MOD}+-`)
+  await page.getByTestId('canvas').press(`${MOD}+-`)
   await page.waitForTimeout(260)
   const b = (await page.getByTestId('placed-sticker').boundingBox())!
   const first = await stickerState(page)

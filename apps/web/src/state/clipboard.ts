@@ -296,7 +296,7 @@ export function installClipboard(opts: { readOnly: boolean }) {
   const onKey = (e: KeyboardEvent) => {
     const mod = e.metaKey || e.ctrlKey
     if (!mod || e.altKey || isTyping(e.target) || editingId()) return
-    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+    if ((e.target as Element | null)?.closest?.('.trash, .menu') || document.querySelector('[role="dialog"], [role="alertdialog"]')) return
     const key = e.key.toLowerCase()
     if ((key === 'c' || key === 'x') && selection().size) {
       if (key === 'x' && opts.readOnly) return

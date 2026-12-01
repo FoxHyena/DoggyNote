@@ -537,6 +537,9 @@ export function Canvas(props: { readOnly: boolean }) {
     const editing = editingId()
 
     if (target.closest('[data-nodrag]')) return
+    if (!target.closest('button, a, input, textarea, select, [contenteditable="true"]') && !insideEditor(e, editing)) {
+      vp.focus({ preventScroll: true })
+    }
     if (e.button === 1 || spaceHeld() || props.readOnly) {
       e.preventDefault()
       const p = { x: e.clientX, y: e.clientY }
@@ -1309,10 +1312,9 @@ export function Canvas(props: { readOnly: boolean }) {
       if (double && !editingId() && !connectMode()) {
         // Zoomed out there's no DOM to type into: come in first, inside the
         // touch, so the editor mounts and focuses while iOS still allows a keyboard.
-        if (lod()) setCamera(zoomAt(camera(), local(e), 1))
         pawAt({ x: e.clientX, y: e.clientY })
         haptic('success')
-        createCard('note', { at: toWorld(e) })
+        createNoteAt(e)
         return
       }
       endEdit()
@@ -1392,6 +1394,12 @@ export function Canvas(props: { readOnly: boolean }) {
     return best
   }
 
+  function createNoteAt(e: Client) {
+    const at = toWorld(e)
+    revealCreationPoint(at, local(e))
+    createCard('note', { at })
+  }
+
   function onDblClick(e: MouseEvent) {
     if (props.readOnly || boardDrawing() || stickerAt(toWorld(e)) || armedSticker()) return
     // Touch double-taps are handled in touchTap; Chrome also sends a dblclick for them.
@@ -1419,7 +1427,7 @@ export function Canvas(props: { readOnly: boolean }) {
     }
     if (target.closest('[data-card-id],[data-connection-id]')) return
     if (lod() && cardAtWorld(toWorld(e))) return
-    createCard('note', { at: toWorld(e) })
+    createNoteAt(e)
   }
 
   // ---- wheel + pinch -------------------------------------------------------------
@@ -1504,7 +1512,8 @@ export function Canvas(props: { readOnly: boolean }) {
     return screenToWorld(camera(), { x: v.width / 2, y: v.height / 2 })
   }
   const onCopy = (e: ClipboardEvent) => {
-    if (props.readOnly || (typing(e.target) && !isClipProxy(e.target)) || editingId()) return
+    if (props.readOnly || editingId() || (typing(e.target) && !isClipProxy(e.target)) ||
+      (e.target as Element | null)?.closest?.('.trash, .menu, [role="dialog"], [role="alertdialog"]')) return
     const stickers = [...selection()].map(doc.get).filter(usableSticker)
     if (!stickers.length || stickers.length !== selection().size || !e.clipboardData) return
     e.clipboardData.setData('application/x-doggynote-stickers', JSON.stringify(stickers.map(s => ({ ...worldSticker(s), areaId: null }))))
@@ -1514,7 +1523,8 @@ export function Canvas(props: { readOnly: boolean }) {
   // Pastes land under the mouse when it's over the board, else in the middle.
   let lastPointer: { clientX: number; clientY: number } | null = null
   const onPaste = (e: ClipboardEvent) => {
-    if (props.readOnly || (typing(e.target) && !isClipProxy(e.target)) || editingId()) return
+    if (props.readOnly || editingId() || (typing(e.target) && !isClipProxy(e.target)) ||
+      (e.target as Element | null)?.closest?.('.trash, .menu, [role="dialog"], [role="alertdialog"]')) return
     const data = e.clipboardData?.getData('application/x-doggynote-stickers')
     if (data) {
       e.preventDefault()
@@ -1855,6 +1865,13 @@ export function takeEditCaret(): Vec | null {
   const p = pendingCaret
   pendingCaret = null
   return p
+}
+
+/** Overview cards have no editor DOM. Zoom synchronously inside the initiating click or tap. */
+export function revealCreationPoint(world: Vec, anchor: Vec) {
+  if (camera().zoom >= LOD_ZOOM) return
+  cancelCameraAnimation()
+  setCamera({ x: world.x - anchor.x, y: world.y - anchor.y, zoom: 1 })
 }
 
 export function zoomBy(factor: number) {

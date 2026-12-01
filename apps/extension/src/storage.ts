@@ -21,13 +21,38 @@ async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjec
   })
 }
 export const getDraft = () => transaction<Draft | undefined>('readonly', (store) => store.get('current'))
-export const putDraft = (draft: Draft) => transaction('readwrite', (store) => store.put(draft, 'current'))
+type DraftInfo = { capture: Capture; hasPreview: boolean }
+const infoOf = (draft: Draft): DraftInfo => ({ capture: draft.capture, hasPreview: !!draft.renditions?.length })
+function writeDraft(store: IDBObjectStore, draft: Draft) {
+  store.put(infoOf(draft), 'info')
+  return store.put(draft, 'current')
+}
+// Old installations hold only "current". Backfill its summary in the same
+// transaction as the read so a simultaneous capture cannot leave stale metadata.
+export async function getDraftInfo(): Promise<DraftInfo | undefined> {
+  let info = await transaction<DraftInfo | undefined>('readonly', store => store.get('info'))
+  if (info) return info
+  await transaction('readwrite', store => {
+    const request = store.get('info')
+    request.onsuccess = () => {
+      info = request.result
+      if (info) return
+      const old = store.get('current')
+      old.onsuccess = () => {
+        if (old.result) { info = infoOf(old.result); store.put(info, 'info') }
+      }
+    }
+    return request
+  })
+  return info
+}
+export const putDraft = (draft: Draft) => transaction('readwrite', store => writeDraft(store, draft))
 export const clearDraft = () => transaction('readwrite', (store) => store.clear())
 /** Compare and write in one transaction, so a concurrent disconnect cannot resurrect a draft. */
 export async function updateDraftIfCurrent(draft: Draft, expectedId = draft.capture.id) {
   const previous = await transaction<Draft | undefined>('readwrite', (store) => {
     const request = store.get('current')
-    request.onsuccess = () => { if (request.result?.capture.id === expectedId) store.put(draft, 'current') }
+    request.onsuccess = () => { if (request.result?.capture.id === expectedId) writeDraft(store, draft) }
     return request
   })
   return previous?.capture.id === expectedId

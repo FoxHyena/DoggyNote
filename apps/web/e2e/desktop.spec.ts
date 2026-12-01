@@ -43,6 +43,7 @@ test.beforeEach(async ({ page }) => {
           return null
         }
         if (cmd === 'clear_token') {
+          if (sessionStorage.getItem('locked-keychain')) throw new Error('Keychain is locked')
           keychain.token = null
           sessionStorage.removeItem('fake-keychain')
           return null
@@ -122,10 +123,15 @@ test('desktop: sign in with a Keychain token, sync cross-origin, open links in t
   })
   expect(await page.evaluate(() => (window as unknown as { __fakeKeychain: { opened: string[] } }).__fakeKeychain.opened)).toEqual(['https://example.com/bone'])
 
-  // Sign out clears the Keychain.
+  // The server can revoke the token before Keychain lets the app clear its local copy.
   await page.getByTestId('share').click()
   await page.getByTestId('account').click()
+  await page.evaluate(() => sessionStorage.setItem('locked-keychain', '1'))
   await page.getByTestId('sign-out').click()
+  await expect(page.getByText(/Check Keychain access/)).toBeVisible()
+  expect(await page.evaluate(() => !!sessionStorage.getItem('fake-keychain'))).toBe(true)
+  await page.evaluate(() => sessionStorage.removeItem('locked-keychain'))
+  await page.getByRole('button', { name: 'Retry sign-out' }).click()
   await expect(page.getByTestId('login-form')).toBeVisible()
   expect(await page.evaluate(() => (window as unknown as { __fakeKeychain: { token: string | null } }).__fakeKeychain.token)).toBeNull()
 })

@@ -5,10 +5,11 @@ import './navigation.css'
 import { Show, createEffect, createSignal, createUniqueId, onCleanup } from 'solid-js'
 import { showToast } from '../state/toast.ts'
 import { api, ApiError } from '../state/api.ts'
+import { Portal } from 'solid-js/web'
 import { Avatar } from './Avatar.tsx'
 import { Popover } from './Popover.tsx'
 import { AvatarEditor, PHOTO_TYPES } from './AvatarEditor.tsx'
-import { logout, updateProfile, user, type User } from '../state/session.ts'
+import { logout, PendingLocalWork, UnconfirmedSignOut, updateProfile, user, type User } from '../state/session.ts'
 import { Icon } from './icons.tsx'
 import { AdminDashboard } from './AdminDashboard.tsx'
 import { AgentConnections } from './AgentConnections.tsx'
@@ -45,6 +46,25 @@ export function AccountMenu(props: ThemeToggleProps) {
   const [people, setPeople] = createSignal(false)
   const [agents, setAgents] = createSignal(false)
   const [clipper, setClipper] = createSignal(false)
+  const [signingOut, setSigningOut] = createSignal(false)
+  const [logoutError, setLogoutError] = createSignal<Error>()
+  const canKeepCopy = () => logoutError() instanceof PendingLocalWork
+  const unconfirmed = () => logoutError() instanceof UnconfirmedSignOut
+  const signOutHeading = () => {
+    if (!logoutError()) return 'Saving before sign-out…'
+    return unconfirmed() ? 'Couldn’t confirm sign-out' : 'You’re still signed in'
+  }
+  async function signOut(keepCopy = false) {
+    close()
+    setSigningOut(true)
+    setLogoutError(undefined)
+    try { await logout(keepCopy) }
+    catch (error) {
+      setLogoutError(error instanceof Error ? error : new Error('Could not save your changes. Try again.'))
+      queueMicrotask(() => document.querySelector<HTMLButtonElement>('[data-testid="stay-signed-in"]')?.focus())
+    }
+  }
+  function stay() { if (logoutError()) { setSigningOut(false); trigger.focus() } }
   const [about, setAbout] = createSignal(false)
   const [installHelp, setInstallHelp] = createSignal(false)
   const offerInstall = () => !isTauri && !installed() && (canPrompt() || (touch() && isIOS))
@@ -182,7 +202,7 @@ export function AccountMenu(props: ThemeToggleProps) {
           <button class="menu-item" data-testid="manage-clipper" onClick={() => { close(); setClipper(true) }}>Chrome connections</button>
           <a class="menu-item" data-testid="open-guides" href={GUIDES_URL} target="_blank" rel="noopener" onClick={() => close()}>{COPY.guides.open}</a>
           <button class="menu-item" data-testid="about" onClick={() => { close(); setAbout(true) }}>About &amp; credits</button>
-          <button class="menu-item" data-testid="sign-out" onClick={() => { close(); void logout().catch((error) => showToast(error instanceof Error ? error.message : 'Could not stop local work. Try signing out again.')) }}>
+          <button class="menu-item" data-testid="sign-out" onClick={() => void signOut()}>
             Sign out
           </button>
         </div>
@@ -190,6 +210,17 @@ export function AccountMenu(props: ThemeToggleProps) {
       <input ref={photoInput} type="file" accept={PHOTO_TYPES} hidden data-testid="avatar-input" onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) { close(); setPhoto(file) } }} />
       <Show when={photo()}>{(file) => <AvatarEditor file={file()} onClose={returnToAccount} />}</Show>
       <Show when={profile()}><ProfileEditor onClose={() => { setProfile(false); setOpen(true); queueMicrotask(() => menu?.querySelector<HTMLButtonElement>('[data-testid="edit-profile"]')?.focus({ preventScroll: true })) }} /></Show>
+      <Show when={signingOut()}>
+        <Portal><dialog class="dialog sign-out-dialog" role="dialog" aria-modal="true" data-testid="sign-out-dialog" aria-labelledby="sign-out-heading" aria-describedby={logoutError() ? 'sign-out-message' : undefined}
+          ref={el => queueMicrotask(() => el.showModal())} onCancel={event => { event.preventDefault(); stay() }}
+          onKeyDown={event => event.stopPropagation()}>
+          <h2 id="sign-out-heading">{signOutHeading()}</h2>
+          <Show when={logoutError()}><p role="alert" id="sign-out-message">{logoutError()?.message}</p>
+            <button class="primary-btn" data-testid="stay-signed-in" onClick={stay}>{unconfirmed() ? 'Back to board' : 'Stay signed in'}</button>
+            <button class="bar-btn" onClick={() => void signOut(canKeepCopy())}>{canKeepCopy() ? 'Keep a local copy and sign out' : 'Retry sign-out'}</button>
+          </Show>
+        </dialog></Portal>
+      </Show>
       <Show when={about()}><AboutDialog onClose={() => { setAbout(false); trigger.focus() }} /></Show>
       <Show when={agents()}><AgentConnections onClose={() => { setAgents(false); trigger.focus() }} /></Show>
       <Show when={clipper()}><ClipperConnections onClose={() => { setClipper(false); trigger.focus() }} /></Show>

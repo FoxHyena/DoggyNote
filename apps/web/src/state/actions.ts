@@ -1,6 +1,6 @@
 import {
   DEFAULT_SIZE,
-  isArea, isAreaItem, itemArea, areaFamily, areaBurialFamily,
+  isAlive, isArea, isAreaItem, itemArea, areaFamily, areaBurialFamily,
   DEFAULT_SKETCH,
   DEFAULT_SWATCH_HEX,
   newId,
@@ -48,7 +48,7 @@ export const EMPTY_CONTENT: { [T in CardType]: () => CardContent[T] } = {
 
 /** Where a new card goes: a world point (card's top-centre lands there) or a column slot. */
 type ColumnPlacement = { columnId: Id; order: number; previousId?: Id; nextId?: Id }
-export type Placement = { at: Vec; areaId?: Id } | ColumnPlacement
+export type Placement = { at: Vec; areaId?: Id | null } | ColumnPlacement
 
 export function columnChildren(columnId: Id): Card[] {
   const col = doc.getCard(columnId)
@@ -81,7 +81,13 @@ function baseCard<T extends CardType>(type: T, place: Placement, content: CardCo
   const size = DEFAULT_SIZE[type]
   const inColumn = 'columnId' in place
   const point = inColumn ? { x: 0, y: 0 } : { x: onGrid(place.at.x - size.w / 2), y: onGrid(place.at.y - 20) }
-  const area = !inColumn && type !== 'area' && b === boardId() ? (place.areaId ? doc.getCard(place.areaId) : areaAt(place.at)) : undefined
+  let area: Card | undefined
+  if (!inColumn && type !== 'area') {
+    if (place.areaId) {
+      const target = doc.getCard(place.areaId)
+      if (isArea(target) && isAlive(target) && target.boardId === b && !isPositionLocked(target.id)) area = target
+    } else if (place.areaId !== null && b === boardId()) area = areaAt(place.at)
+  }
   return {
     id: newId(),
     kind: 'card',
@@ -106,7 +112,7 @@ export function createCard(
   place: Placement,
   opts: { content?: unknown; edit?: boolean; extra?: Partial<Card>; boardId?: Id } = {},
 ): Id {
-  endEdit()
+  if (!opts.boardId || opts.boardId === boardId()) endEdit()
   const tx: Change[] = []
   let content = (opts.content ?? EMPTY_CONTENT[type]()) as CardContent[CardType]
   if (type === 'board' && !opts.content) {

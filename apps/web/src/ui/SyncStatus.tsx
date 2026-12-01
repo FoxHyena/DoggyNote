@@ -1,7 +1,7 @@
 import { SheetGrip } from './SheetGrip.tsx'
 import { Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js'
 import * as doc from '../state/doc.ts'
-import { lastError, lastSyncAt, pendingCount, pendingUploadsCount, syncNow, syncState } from '../state/sync.ts'
+import { damagedImage, repairDamagedImage, lastError, lastSyncAt, pendingCount, pendingUploadsCount, syncNow, syncState } from '../state/sync.ts'
 import './sync-status.css'
 import { COPY } from '@doggynote/theme'
 import { Icon } from './icons.tsx'
@@ -10,6 +10,17 @@ import { discardRecovery, downloadRecovery, recoverableChanges } from '../state/
 /** Network activity is deliberately separate from the quiet save-status control. */
 export function SyncStatus() {
   const [open, setOpen] = createSignal(false)
+  const [repairError, setRepairError] = createSignal('')
+  const [repairing, setRepairing] = createSignal(false)
+  let original!: HTMLInputElement
+  let chosenAsset: string | null = null
+  async function repair(id: string | null, file?: File) {
+    if (!id || !file) return
+    setRepairing(true); setRepairError('')
+    try { await repairDamagedImage(id, file) }
+    catch (error) { setRepairError(error instanceof Error ? error.message : 'Could not read that image.') }
+    finally { setRepairing(false) }
+  }
   const [slow, setSlow] = createSignal(false)
   let shownAt = 0
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -73,7 +84,7 @@ export function SyncStatus() {
     <button ref={trigger} class="sync-status" classList={{ attention: attention() }} data-testid="sync-status" data-state={visualState()}
       data-sync-state={syncState()} data-pending={pendingCount()} data-uploads={pendingUploadsCount()}
       aria-expanded={open()} aria-label={label() === 'Save status' ? 'Save status' : `Save status: ${label()}`} data-tooltip="Save and sync details"
-      onClick={() => { position(); setOpen(!open()); retry() }}>
+      onClick={() => { if (open()) setOpen(false); else { position(); setOpen(true); retry() } }}>
       <Icon size={16} name={attention() ? failure() || recoverableChanges().length ? 'warning' : 'sync' : 'check'} /><span classList={{ 'save-label-quiet': !attention() }}>{label()}</span>
     </button>
     <Show when={open()}><section class="save-details" style={popupPosition()} role="dialog" aria-label="Save and sync details" data-testid="sync-details"><SheetGrip onDismiss={() => { setOpen(false); trigger.focus() }} />
@@ -84,6 +95,17 @@ export function SyncStatus() {
       <dl><dt>Changes waiting</dt><dd data-testid="pending-changes">{pendingCount()}</dd>
         <dt>Image uploads</dt><dd>{pendingUploadsCount()}</dd>
         <dt>Last synced</dt><dd>{savedAt()}</dd></dl>
+      <Show when={damagedImage()}>
+        <p>Part of an image is missing on this device. Choose the original to finish uploading it.</p>
+        <input ref={original} hidden type="file" accept="image/*" data-testid="repair-image-input" onChange={event => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          void repair(chosenAsset ?? damagedImage(), file)
+          chosenAsset = null
+        }} />
+        <button class="bar-btn" disabled={repairing()} onClick={() => { chosenAsset = damagedImage(); original.click() }}>{repairing() ? 'Restoring image…' : 'Choose original image'}</button>
+        <Show when={repairError()}><p role="alert">{repairError()}</p></Show>
+      </Show>
       <Show when={recoverableChanges().length}><p>Access changed for {recoverableChanges().length} unsynced item(s). A local recovery copy is available.</p><div class="recovery-actions"><button class="bar-btn" data-testid="download-recovery" aria-label="Download unsynced changes" data-tip="Save a copy of the unsynced edits as a file" onClick={downloadRecovery}>Download</button><button class="bar-btn" data-testid="discard-recovery" data-tip="Remove this notice and the local copy. Undo is available briefly." onClick={() => void discardRecovery()}>Discard</button></div></Show>
       <button class="primary-btn sync-now" data-testid="sync-now" data-state={syncButtonState()} aria-disabled={busy()} onClick={() => { if (!busy()) retry() }}>
         <Show when={syncButtonState() === 'syncing'}><svg class="sync-spinner" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="26 12" stroke-linecap="round" /></svg></Show>

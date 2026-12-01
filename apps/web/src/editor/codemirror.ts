@@ -391,7 +391,7 @@ export type NoteEditor = {
 export function createEditor(
   mount: HTMLElement,
   md: string,
-  opts: { onChange: (md: string) => void; onExit: () => void; onComposition?: (active: boolean) => void; placeAt?: { x: number; y: number }; shared?: { text: Y.Text; awareness: Awareness; undoManager: Y.UndoManager } },
+  opts: { onChange: (md: string) => void; onExit: () => void; onFormat?: () => void; onComposition?: (active: boolean) => void; placeAt?: { x: number; y: number }; shared?: { text: Y.Text; awareness: Awareness; undoManager: Y.UndoManager } },
 ): NoteEditor {
   let compositionEnd: ReturnType<typeof setTimeout> | undefined
   const run = (cmd: StateCommand) => (v: EditorView) => cmd({ state: v.state, dispatch: v.dispatch })
@@ -406,8 +406,9 @@ export function createEditor(
     livePreview,
     EditorView.lineWrapping,
     theme,
-    EditorView.contentAttributes.of({ 'data-testid': 'note-editor', spellcheck: 'true', 'aria-label': 'Note' }),
+    EditorView.contentAttributes.of({ 'data-testid': 'note-editor', spellcheck: 'true', 'aria-label': 'Note', ...(opts.onFormat ? { 'aria-keyshortcuts': 'Alt+F10', 'aria-description': 'Press Alt+F10 for formatting.' } : {}) }),
     keymap.of([
+      { key: 'Alt-F10', run: () => { opts.onFormat?.(); return !!opts.onFormat } },
       { key: 'Escape', run: () => (opts.onExit(), true) },
       { key: 'Mod-b', run: run(commands.bold) },
       { key: 'Mod-i', run: run(commands.italic) },

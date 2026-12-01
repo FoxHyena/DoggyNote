@@ -60,7 +60,7 @@ test.describe('pan + zoom', () => {
   })
 
   test('zoom menu sets 100% and zoom shortcuts work', async ({ page }) => {
-    await page.keyboard.press(`${MOD}+=`)
+    await page.getByTestId('canvas').press(`${MOD}+=`)
     await expect.poll(async () => (await camera(page)).zoom).toBeCloseTo(1.25, 2)
     await expect(page.getByTestId('zoom')).toHaveText('125%')
     await page.getByTestId('zoom').click()
@@ -79,7 +79,7 @@ test.describe('pan + zoom', () => {
     // Zoomed out, cards are drawn on one canvas instead of mounted as DOM.
     await expect(page.getByTestId('lod-layer')).toBeVisible()
     await expect(page.getByTestId('card')).toHaveCount(0)
-    await page.keyboard.press(`${MOD}+0`)
+    await page.getByTestId('canvas').press(`${MOD}+0`)
     await expect(page.getByTestId('canvas')).not.toHaveClass(/\blod\b/)
     await expect(cardByText(page, 'tiny text')).toBeVisible()
   })
@@ -94,6 +94,35 @@ test.describe('zoomed out (canvas overview)', () => {
     await page.keyboard.up('Control')
     await expect(page.getByTestId('lod-layer')).toBeVisible()
   }
+  for (const method of ['keyboard', 'drop', 'double-click'] as const) {
+    test(`note from overview accepts immediate typing after ${method} creation`, async ({ page }) => {
+      await zoomOutFar(page)
+      const tool = page.getByTestId('tool-note')
+      const drop = await at(page, 0.67, 0.43)
+      if (method === 'drop') {
+        const box = (await tool.boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(drop.x, drop.y, { steps: 6 })
+        await page.mouse.up()
+      } else if (method === 'double-click') await page.mouse.dblclick(drop.x, drop.y)
+      else await tool.press('Enter')
+      await page.keyboard.type('First words from overview')
+      await page.keyboard.press('Escape')
+      const note = cardByText(page, 'First words from overview')
+      await expect(note).toBeFocused()
+      await expect(page.getByTestId('zoom')).toHaveText('100%')
+      if (method !== 'keyboard') {
+        const box = (await note.boundingBox())!
+        expect(Math.abs(box.x + box.width / 2 - drop.x)).toBeLessThan(18)
+        expect(Math.abs(box.y + 20 - drop.y)).toBeLessThan(18)
+      }
+      await waitForSync(page)
+      await page.reload()
+      await expect(note).toBeVisible()
+    })
+  }
+
   /** Screen point of a card's centre, computed from the camera (no DOM for cards when zoomed out). */
   async function cardCentre(page: import('@playwright/test').Page, box: { x: number; y: number; width: number; height: number }, before: { tx: number; ty: number; zoom: number }) {
     const cam = await camera(page)
@@ -117,7 +146,7 @@ test.describe('zoomed out (canvas overview)', () => {
     await page.mouse.move(c.x + 30, c.y + 10, { steps: 5 })
     await page.mouse.up()
     const zoom = (await camera(page)).zoom
-    await page.keyboard.press(`${MOD}+0`)
+    await page.getByTestId('canvas').press(`${MOD}+0`)
     await expect(cardByText(page, 'tiny dot')).toBeVisible()
     await expect.poll(async () => (await camera(page)).zoom).toBeCloseTo(1, 2)
     // Compare world x (screen positions differ: ⌘0 re-centres the camera).

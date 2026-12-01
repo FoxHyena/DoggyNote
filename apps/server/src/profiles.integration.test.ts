@@ -36,8 +36,8 @@ async function fixture() {
     },
   } as unknown as D1Database
   const env = { DB: db } as Env
-  const request = (path: string, method = 'GET', body?: unknown, token: string | null = 'rex') => app.request(`/api${path}`, {
-    method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json', 'x-doggynote-protocol': '4' },
+  const request = (path: string, method = 'GET', body?: unknown, token: string | null = 'rex', extraHeaders: Record<string, string> = {}) => app.request(`/api${path}`, {
+    method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json', 'x-doggynote-protocol': '4', ...extraHeaders },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   }, env)
   const object = (id: string, value: Record<string, unknown>, owner: string | null = null) => {
@@ -115,5 +115,67 @@ it('refreshes unchanged comment identities without exposing private or deleted c
     expect(shared.objects.some((o: { id: string }) => o.id === 'deleted-comment')).toBe(false)
     f.sql.prepare("DELETE FROM users WHERE id='visible'").run()
     expect((await (await f.request('/sync?since=100')).json()).profiles).toEqual([])
+  } finally { f.sql.close() }
+})
+
+it('revalidates the signed-in roster on the final sync page, after renames, private row changes and access changes', async () => {
+  const f = await fixture()
+  try {
+    f.object('shared', { kind: 'board', title: 'Shared', parentId: null })
+    f.sql.exec("INSERT INTO board_access(board_id,owner_id,legacy) VALUES('shared','rex',0)")
+    f.object('comment', { kind: 'comment', boardId: 'shared', authorId: 'fido' })
+    const initial = await (await f.request('/sync?since=0&profileRevision=')).json()
+    expect(initial.reset).toBe(true)
+    expect(initial.profiles).toBeUndefined()
+    const pull = async (cursor: number, revision = '', access = initial.accessRevision) =>
+      (await f.request(`/sync?since=${cursor}&accessRevision=${access}&profileRevision=${encodeURIComponent(revision)}`)).json()
+    const first = await pull(0)
+    expect(first.profiles.map((p: { id: string }) => p.id)).toEqual(['fido'])
+    expect((await pull(first.cursor, first.profileRevision)).profiles).toBeUndefined()
+    f.sql.exec("UPDATE users SET display_name='Pup' WHERE id='fido'")
+    const renamed = await pull(first.cursor, first.profileRevision)
+    expect(renamed.profiles[0].displayName).toBe('Pup')
+    f.sql.exec("UPDATE objects SET owner_id='fido' WHERE id='comment'")
+    const hidden = await pull(first.cursor, renamed.profileRevision)
+    expect(hidden.profiles).toEqual([])
+    f.sql.exec("UPDATE objects SET owner_id=NULL WHERE id='comment'")
+    const visible = await pull(first.cursor, hidden.profileRevision)
+    expect(visible.profiles).toHaveLength(1)
+    f.sql.exec("UPDATE board_access SET owner_id='fido' WHERE board_id='shared'; UPDATE counters SET value=value+1 WHERE name='access_revision'")
+    const revoked = await pull(0, visible.profileRevision)
+    expect(revoked.reset).toBe(true)
+    expect((await pull(0, visible.profileRevision, revoked.accessRevision)).profiles).toEqual([])
+    f.sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000)
+      INSERT INTO objects(id,kind,board_id,data,seq,updated_at)
+      SELECT 'c'||i,'card','shared',json_object('id','c'||i,'kind','card','boardId','shared'),10+i,1 FROM n`)
+    const page = await pull(0, '', revoked.accessRevision)
+    expect(page.more).toBe(true)
+    expect(page.profiles).toBeUndefined()
+    const last = await pull(page.cursor, '', revoked.accessRevision)
+    expect(last.more).toBe(false)
+    expect(last.profiles).toEqual([])
+  } finally { f.sql.close() }
+})
+
+it('keeps account-bound work and sign-out attached to the session that opened the editor', async () => {
+  const f = await fixture()
+  try {
+    const cookie = { cookie: 'dn_session=fido' }
+    expect((await f.request('/me', 'GET', undefined, null, cookie)).status).toBe(200)
+    const previous = { ...cookie, 'x-doggynote-account': 'rex' }
+    const edit = await f.request('/me/profile', 'PATCH', { displayName: 'New name' }, null, previous)
+    expect(edit.status).toBe(401)
+    expect(await edit.json()).toMatchObject({ reason: 'account_changed' })
+    expect((await f.request('/inbox/capture', 'POST', { changes: [] }, null, previous)).status).toBe(401)
+    expect((await f.request('/inbox/capture', 'POST', { changes: [] }, null, { ...cookie, 'x-doggynote-protocol': '3' })).status).toBe(426)
+    const logout = await f.request('/auth/logout', 'POST', {}, null, previous)
+    expect(logout.status).toBe(401)
+    expect(logout.headers.get('set-cookie')).toBeNull()
+    const current = { ...cookie, 'x-doggynote-account': 'fido' }
+    expect(await (await f.request('/me', 'GET', undefined, null, current)).json()).toMatchObject({ user: { id: 'fido', displayName: null } })
+    const signedOut = await f.request('/auth/logout', 'POST', {}, null, current)
+    expect(signedOut.status).toBe(200)
+    expect(signedOut.headers.get('set-cookie')).toBeNull()
+    expect((await f.request('/me', 'GET', undefined, null, cookie)).status).toBe(401)
   } finally { f.sql.close() }
 })

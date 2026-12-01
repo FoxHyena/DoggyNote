@@ -5,7 +5,7 @@ import { DEFAULT_SIZE } from '@doggynote/core'
 import { agentProposalSchema, type AgentObject } from '@doggynote/core/agent'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
-import { MAX_IMAGES, SIZES, captionFor, collectImages, gridLayout, placeBelow, processImage, stableUuid, type AssetSize, type Skipped } from './images.ts'
+import { MAX_IMAGES, SIZES, captionFor, collectImages, gridLayout, processImage, stableUuid, type AssetSize, type Skipped } from './images.ts'
 
 const base = process.env.DOGGYNOTE_URL?.replace(/\/$/, '')
 const token = process.env.DOGGYNOTE_TOKEN
@@ -45,26 +45,19 @@ server.registerTool('propose_board', { description: 'Convenience tool: stage a n
   ]
   return request('/proposals', { idempotencyKey, label: `Create board: ${title}`, operations: objects.map((object) => ({ action: 'create', object })) })
 }))
+class UnusableImage extends Error {}
 type Placed = { path: string; assetId: string; width: number; height: number; sizes: AssetSize[] }
 /** Upload one local image (or reuse what an earlier attempt already stored). */
 async function uploadOne(path: string): Promise<Placed> {
   const input = await readFile(path)
-  if (input.byteLength > 200 * 1024 * 1024) throw new Error('file is over 200 MB')
+  if (input.byteLength > 200 * 1024 * 1024) throw new UnusableImage('file is over 200 MB')
   const assetId = await stableUuid(token!, new Uint8Array(await crypto.subtle.digest('SHA-256', input)))
   const { stored } = await request('/uploads', { assetId }) as unknown as { stored: string[] }
-  const image = await processImage(input, path)
-  for (const r of image.renditions) if (!stored.includes(r.size)) await putAsset(assetId, r.size, r.type, r.bytes)
+  const image = await processImage(input, path, stored).catch(error => {
+    throw new UnusableImage(error instanceof Error ? error.message : 'Could not decode the image.')
+  })
+  for (const r of image.renditions) await putAsset(assetId, r.size, r.type, r.bytes)
   return { path, assetId, width: image.width, height: image.height, sizes: Object.keys(SIZES) as AssetSize[] }
-}
-async function allPages(boardId: string) {
-  const objects: { kind?: string; x?: number; y?: number; h?: number; columnId?: string | null; areaId?: string | null }[] = []
-  let after: string | null = ''
-  while (after !== null) {
-    const page = await request(`/boards/${encodeURIComponent(boardId)}${after ? `?after=${encodeURIComponent(after)}` : ''}`) as unknown as { objects: { object: (typeof objects)[number] }[]; nextCursor: string | null }
-    objects.push(...page.objects.map((o) => o.object))
-    after = page.nextCursor
-  }
-  return objects
 }
 server.registerTool('upload_images', {
   description: `Upload local image files, or every image in local folders, and stage one proposal that lays them out as a grid of image cards on a board. Use it to bring in a folder of reference images. Supports jpg, png, webp, gif, avif and tiff; other files are skipped. Folders are read in name order (add recursive for subfolders); at most ${MAX_IMAGES} images per call. Without x/y the grid goes under the board's existing cards. The images stay private to the user until a person approves the proposal in DoggyNote. Retrying with the same idempotencyKey and arguments reuses the uploads and returns the same proposal. The result lists each image's assetId, width, height and sizes, which propose_changes image cards may also use.`,
@@ -76,7 +69,7 @@ server.registerTool('upload_images', {
     columns: z.number().int().min(1).max(20).default(5),
     cardWidth: z.number().int().min(80).max(1200).default(260),
     captions: z.enum(['none', 'filename']).default('none').describe('filename puts each file name (without extension) under its image'),
-    label: z.string().min(1).max(200).optional(),
+    label: z.string().trim().min(1).max(160).optional(),
     idempotencyKey: z.string().min(8).max(100).regex(/^[a-zA-Z0-9_-]+$/),
   }).strict(),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -84,24 +77,33 @@ server.registerTool('upload_images', {
   const { files, skipped } = await collectImages(input.paths, input.recursive)
   if (files.length > MAX_IMAGES) throw new Error(`Found ${files.length} images; upload at most ${MAX_IMAGES} per call (split the folder or pass fewer paths)`)
   // Check the board before uploading anything.
-  const existing = await allPages(input.boardId)
+  await request(`/boards/${encodeURIComponent(input.boardId)}?metadata=1`)
   const done: (Placed | null)[] = new Array(files.length).fill(null)
   const failed: Skipped[] = []
   let next = 0
   await Promise.all(Array.from({ length: Math.min(4, files.length) }, async () => {
     while (next < files.length) {
       const i = next++
-      try { done[i] = await uploadOne(files[i]) } catch (e) { failed.push({ path: files[i], reason: e instanceof Error ? e.message : 'upload failed' }) }
+      try { done[i] = await uploadOne(files[i]) }
+      catch (error) {
+        const entry = { path: files[i], reason: error instanceof Error ? error.message : 'Upload failed.' }
+        if (error instanceof UnusableImage) skipped.push(entry)
+        else failed.push(entry)
+      }
     }
   }))
+  // A transient failure must not consume the key on a partial grid. Successful
+  // uploads stay on the server and are reused when the caller retries.
+  if (failed.length) throw new Error(`Could not upload ${failed[0].path}: ${failed[0].reason}. Retry with the same key to finish the grid.`)
   const seen = new Map<string, string>(), images: Placed[] = []
   for (const image of done) {
     if (!image) continue
     if (seen.has(image.assetId)) { skipped.push({ path: image.path, reason: `same image as ${seen.get(image.assetId)}` }); continue }
     seen.set(image.assetId, image.path); images.push(image)
   }
-  if (!images.length) throw new Error(`No images could be uploaded. ${[...skipped, ...failed].slice(0, 5).map((s) => `${s.path}: ${s.reason}`).join('; ')}`)
-  const origin = input.x !== undefined && input.y !== undefined ? { x: input.x, y: input.y } : placeBelow(existing)
+  if (!images.length) throw new Error(`No images could be uploaded. ${skipped.slice(0, 5).map((s) => `${s.path}: ${s.reason}`).join('; ')}`)
+  const autoPlace = input.x === undefined || input.y === undefined
+  const origin = autoPlace ? { x: 0, y: 0 } : { x: input.x!, y: input.y! }
   const slots = gridLayout(images, { ...origin, columns: input.columns, cardWidth: input.cardWidth, gap: 24, extra: input.captions === 'filename' ? 40 : 0 })
   const objects: AgentObject[] = await Promise.all(images.map(async (image, i) => ({
     id: `agent-img-${(await stableUuid(token!, `${input.idempotencyKey}:${image.assetId}`)).replace(/-/g, '').slice(0, 24)}`,
@@ -109,8 +111,8 @@ server.registerTool('upload_images', {
     content: { assetId: image.assetId, width: image.width, height: image.height, sizes: image.sizes, ...(input.captions === 'filename' ? { caption: captionFor(image.path) } : {}) },
   }) as AgentObject))
   const folder = input.paths.length === 1 && !/\.[a-z]{3,4}$/i.test(input.paths[0]) ? ` from ${basename(input.paths[0])}` : ''
-  const label = input.label ?? `Add ${images.length} image${images.length === 1 ? '' : 's'}${folder}`.slice(0, 200)
-  const proposal = await request('/proposals', { idempotencyKey: input.idempotencyKey, label, operations: objects.map((object) => ({ action: 'create', object })) })
-  return { ...proposal, label, uploaded: images.map(({ path, assetId, width, height, sizes }) => ({ path, assetId, width, height, sizes })), skipped: [...skipped, ...failed] }
+  const label = input.label ?? `Add ${images.length} image${images.length === 1 ? '' : 's'}${folder}`.slice(0, 160)
+  const proposal = await request('/proposals', { idempotencyKey: input.idempotencyKey, label, placeImagesBelowBoard: autoPlace ? input.boardId : false, operations: objects.map((object) => ({ action: 'create', object })) })
+  return { ...proposal, label, uploaded: images.map(({ path, assetId, width, height, sizes }) => ({ path, assetId, width, height, sizes })), skipped }
 }))
 await server.connect(new StdioServerTransport())

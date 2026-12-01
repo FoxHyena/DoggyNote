@@ -26,12 +26,13 @@ async function secondDevice(browser: Browser, url: string): Promise<Page> {
 }
 
 const synced = waitForSync
-/** Click the status to sync, and wait for that sync's pull to finish (the label may already say Synced). */
+/** Opening the status requests a sync. Closing it after the pull keeps the next check independent. */
 const syncNow = async (page: Page) => {
   const pulled = page.waitForResponse((r) => r.url().includes('/api/sync?since=') && r.request().method() === 'GET')
   await page.getByTestId('sync-status').click()
   await pulled
   await synced(page)
+  await page.getByTestId('sync-status').click()
 }
 
 test.describe('sync between devices', () => {

@@ -1,12 +1,14 @@
 import { areaAt } from '../state/areas.ts'
-import { DEFAULT_SIZE, guessHeader, looksTabular, smartUrl, parseTsv, safeHref, tableFromGrid, tableColumns, type Card, type Id, type Vec } from '@doggynote/core'
+import { DEFAULT_SIZE, isAlive, guessHeader, looksTabular, smartUrl, parseTsv, safeHref, tableFromGrid, tableColumns, type Card, type Id, type Vec } from '@doggynote/core'
 import { COPY } from '@doggynote/theme'
 import { createCard, createNoteWithText, type Placement } from '../state/actions.ts'
-import { importImage } from '../state/assets.ts'
+import { beginImageBatch, importImage } from '../state/assets.ts'
 import { unfurl } from '../state/unfurl.ts'
 import { resolveMovie } from '../state/movies.ts'
 import { revealCard } from './Canvas.tsx'
-import { select } from '../state/ui.ts'
+import { canEditBoard } from '../state/access.ts'
+import { getBoard } from '../state/doc.ts'
+import { boardId, select } from '../state/ui.ts'
 import { addFiles } from '../state/files.ts'
 import { memoryClip, pasteClip, readClip, takePlainPaste } from '../state/clipboard.ts'
 import { showToast } from '../state/toast.ts'
@@ -18,27 +20,32 @@ export const IMAGE_TYPES = /^image\/(png|jpe?g|gif|webp|heic|heif|avif|bmp)$/i
 
 /** Add images as cards (on the current board, or `onBoard`, e.g. the Toy box). */
 export async function addImages(files: File[], at: Vec, onBoard?: Id, areaId?: Id): Promise<Id[]> {
-  areaId ??= !onBoard ? areaAt(at)?.id : undefined
+  const destination = onBoard ?? boardId()
+  const destinationArea = areaId ?? (!onBoard ? areaAt(at)?.id : null) ?? null
   const ids: Id[] = []
-  let offset = 0
-  for (const f of files) {
-    try {
-      const img = await importImage(f)
-      const w = Math.min(DEFAULT_SIZE.image.w, img.width)
-      ids.push(
-        createCard('image', { at: { x: at.x + offset, y: at.y + offset }, areaId }, {
+  const failures: string[] = []
+  const finish = beginImageBatch()
+  try {
+    for (const file of files) {
+      try {
+        const img = await importImage(file, () => {
+          if (!isAlive(getBoard(destination)) || !canEditBoard(destination)) throw new Error('The destination board is no longer available to edit.')
+        })
+        const w = Math.min(DEFAULT_SIZE.image.w, img.width)
+        const offset = ids.length * 24
+        ids.push(createCard('image', { at: { x: at.x + offset, y: at.y + offset }, areaId: destinationArea }, {
           content: { assetId: img.assetId, width: img.width, height: img.height, sizes: img.sizes },
           edit: false,
           extra: { w, h: Math.round((w * img.height) / img.width) },
-          boardId: onBoard,
-        }),
-      )
-      offset += 24
-    } catch (err) {
-      console.error('[doggynote] image import failed', err)
+          boardId: destination,
+        }))
+      } catch (err) {
+        failures.push(`${file.name}: ${err instanceof Error ? err.message : 'Could not read the image.'}`)
+      }
     }
-  }
-  if (ids.length && !onBoard) select(ids)
+  } finally { finish() }
+  if (failures.length) showToast(`Added ${ids.length} of ${files.length} images. ${failures[0]}`, 8000)
+  if (ids.length && !onBoard && boardId() === destination) select(ids)
   return ids
 }
 

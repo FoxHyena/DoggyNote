@@ -5,6 +5,7 @@ import { For, Show, createSignal } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import { DEFAULT_SIZE, findFreeSpot, screenToWorld, type CardType, type Vec } from '@doggynote/core'
 import { chooseSmartCard } from './SmartCardPicker.tsx'
+import { revealCreationPoint } from '../canvas/Canvas.tsx'
 import { frameChat } from '../canvas/chatViewport.ts'
 import { columnInsertIndex, rectOf } from '../canvas/layout.ts'
 import { COPY } from '@doggynote/theme'
@@ -40,12 +41,16 @@ export const MORE_TOOLS = TOOLS.slice(3)
 export const modeTool = (id: Tool['id']): id is 'line' | 'draw' => id === 'line' || id === 'draw'
 
 /** The Line and Draw tools toggle their mode; any other tool ends draw mode and adds a card. */
-export function useTool(id: Tool['id'], place: () => Placement | null): string | undefined {
+export function useTool(id: Tool['id'], place: () => Placement | null, drop?: Vec): string | undefined {
   if (id === 'draw') { boardDrawing() ? endBoardDrawing() : beginBoardDrawing(); return }
   endBoardDrawing()
   if (id === 'line') { setConnectMode(connectMode() ? null : { from: null }); return }
   const at = place()
   if (!at) return
+  // Keep a drop under the pointer and bring a click-created card into reach.
+  const v = viewport()
+  const anchor = drop ?? { x: v.width / 2, y: v.height / 2.6 }
+  revealCreationPoint('at' in at ? at.at : screenToWorld(camera(), anchor), anchor)
   if (id === 'smart') { chooseSmartCard(at); return }
   return createCard(id, at)
 }
@@ -100,7 +105,7 @@ export function Toolbar() {
         const place = dragging ? placementAt(ev.clientX, ev.clientY) : centrePlacement(tool.id as CardType)
         // Columns can't nest.
         return place && (tool.id === 'column' || tool.id === 'area') && 'columnId' in place ? null : place
-      })
+      }, dragging ? { x: ev.clientX - viewport().left, y: ev.clientY - viewport().top } : undefined)
       if (id && tool.id === 'chat' && !dragging) frameChat(id)
     }
     el.addEventListener('pointermove', move)
@@ -109,36 +114,38 @@ export function Toolbar() {
 
   return (
     <aside class="toolbar" aria-label="Tools" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey && ['Enter', ' ', 'Delete', 'Backspace'].includes(e.key)) { e.stopPropagation(); if (e.key === 'Backspace') e.preventDefault() } }}>
-      <For each={[PRIMARY_TOOLS, MORE_TOOLS]}>
-        {(group, index) => <>
-          <Show when={index() === 1}><div class="toolbar-group-label">More</div></Show>
-          <div class={index() === 0 ? "toolbar-primary" : "toolbar-secondary"} role="group" aria-label={index() === 0 ? "Create" : "More tools"}>
-            <For each={group}>
-              {(t) => (
-                <button
-                  class="tool"
-                  classList={{ active: (t.id === 'line' && !!connectMode()) || (t.id === 'draw' && boardDrawing()), 'tool-primary': t.id === 'note' }}
-                  data-testid={`tool-${t.id}`}
-                  aria-label={t.label}
-                  aria-pressed={t.id === 'draw' ? boardDrawing() : undefined}
-                  onClick={(e) => {
-                    if (e.detail !== 0) return
-                    const id = useTool(t.id, () => centrePlacement(t.id as CardType))
-                    if (id && t.id === 'chat') frameChat(id)
-                  }}
-                  title={t.id === 'line' ? 'Line: click two cards to connect them' : t.id === 'draw' ? 'Draw: ink straight on the board' : `${t.label}: click to add, or drag onto the board`}
-                  onPointerDown={(e) => onToolPointerDown(e, t)}
-                  // The new card takes focus on pointerup; a tap's late mousedown would take it back.
-                  onMouseDown={(e) => e.preventDefault()}
-                >
-                  <Icon size={22} name={t.icon} />
-                  <span>{t.label}</span>
-                </button>
-              )}
-            </For>
-          </div>
-        </>}
-      </For>
+      <div class="toolbar-scroll">
+        <For each={[PRIMARY_TOOLS, MORE_TOOLS]}>
+          {(group, index) => <>
+            <Show when={index() === 1}><div class="toolbar-group-label">More</div></Show>
+            <div class={index() === 0 ? "toolbar-primary" : "toolbar-secondary"} role="group" aria-label={index() === 0 ? "Create" : "More tools"}>
+              <For each={group}>
+                {(t) => (
+                  <button
+                    class="tool"
+                    classList={{ active: (t.id === 'line' && !!connectMode()) || (t.id === 'draw' && boardDrawing()), 'tool-primary': t.id === 'note' }}
+                    data-testid={`tool-${t.id}`}
+                    aria-label={t.label}
+                    aria-pressed={t.id === 'draw' ? boardDrawing() : undefined}
+                    onClick={(e) => {
+                      if (e.detail !== 0) return
+                      const id = useTool(t.id, () => centrePlacement(t.id as CardType))
+                      if (id && t.id === 'chat') frameChat(id)
+                    }}
+                    title={t.id === 'line' ? 'Line: click two cards to connect them' : t.id === 'draw' ? 'Draw: ink straight on the board' : `${t.label}: click to add, or drag onto the board`}
+                    onPointerDown={(e) => onToolPointerDown(e, t)}
+                    // The new card takes focus on pointerup; a tap's late mousedown would take it back.
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <Icon size={22} name={t.icon} />
+                    <span>{t.label}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </>}
+        </For>
+      </div>
       <div class="toolbar-secondary toolbar-media" role="group" aria-label="Media">
         <button class="tool" data-testid="tool-stickers" aria-label="Stickers" aria-expanded={stickerTrayOpen()} aria-description={suggestions.length ? suggestions.length === 1 ? 'Pack found in Telegram' : `${suggestions.length} packs found in Telegram` : undefined} title={suggestions.length ? suggestions.length === 1 ? 'Pack found in Telegram' : `${suggestions.length} packs found in Telegram` : undefined} onClick={openStickers}><Icon size={22} name="sticker" /><span>Stickers</span><Show when={suggestions.length}><span class="sticker-found-dot" data-testid="sticker-found-badge" aria-hidden="true" /></Show></button>
         <button class="tool" data-testid="tool-image" title="Add image" onClick={() => fileInput.click()}>
@@ -177,7 +184,6 @@ export function Toolbar() {
           if ('at' in p) void addImages(files, p.at)
         }}
       />
-      <div class="toolbar-spacer" />
       <button class="tool" classList={{ active: trashOpen() }} data-testid="tool-trash" title={COPY.trash} onClick={() => setTrashOpen(!trashOpen())}>
         <Icon size={22} name="bury" />
         <span>{COPY.trash}</span>

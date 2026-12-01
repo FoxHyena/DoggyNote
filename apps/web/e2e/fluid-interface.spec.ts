@@ -57,7 +57,7 @@ test('reduced motion skips intermediate zoom transforms and still focuses a reve
     }
     requestAnimationFrame(frame)
   })
-  await page.keyboard.press(`${MOD}+-`)
+  await page.getByTestId('canvas').press(`${MOD}+-`)
   await expect.poll(async () => (await camera(page)).zoom).toBeCloseTo(0.8, 3)
   await page.waitForTimeout(340)
   const intermediate = await page.evaluate(() => (window as unknown as { auditZooms: number[] }).auditZooms.filter((z) => Math.abs(z - 1) > 0.0001 && Math.abs(z - 0.8) > 0.0001))
@@ -81,7 +81,7 @@ test('enabling reduced motion lands an already running camera transition', async
       requestAnimationFrame(frame)
     })
   })
-  await page.keyboard.press(`${MOD}+-`)
+  await page.getByTestId('canvas').press(`${MOD}+-`)
   await page.waitForTimeout(35)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(() => page.evaluate(() => (window as unknown as { afterReduction?: number[] }).afterReduction?.length ?? 0)).toBe(5)
@@ -97,7 +97,7 @@ test('wheel interruption retains its pan beyond the old camera animation end', a
     const m = new DOMMatrix(getComputedStyle(document.querySelector('[data-testid="world"]')!).transform)
     ;(window as unknown as { wheelCamera: { y: number; zoom: number } }).wheelCamera = { y: m.f, zoom: m.a }
   }, { capture: true, once: true }))
-  await page.keyboard.press(`${MOD}+-`)
+  await page.getByTestId('canvas').press(`${MOD}+-`)
   await page.waitForTimeout(35)
   await page.mouse.wheel(0, 200)
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { wheelCamera?: unknown }).wheelCamera)).toBe(true)
@@ -109,7 +109,7 @@ test('wheel interruption retains its pan beyond the old camera animation end', a
 })
 
 test('Safari gesture-event interruption keeps its current anchored zoom', async ({ page }) => {
-  await page.keyboard.press(`${MOD}+-`)
+  await page.getByTestId('canvas').press(`${MOD}+-`)
   await page.waitForTimeout(35)
   const zoom = await page.getByTestId('canvas').evaluate((canvas) => {
     const before = new DOMMatrix(getComputedStyle(document.querySelector('[data-testid="world"]')!).transform).a

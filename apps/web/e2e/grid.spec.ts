@@ -35,9 +35,9 @@ async function drag(page: Page, card: Locator, dx: number, dy: number, opts: { a
 
 test('dots follow the zoom; the snap toggle is remembered', async ({ page }) => {
   const step = () => page.getByTestId('canvas').evaluate((el) => (el as HTMLElement).style.getPropertyValue('--dot-step'))
-  await page.keyboard.press(`${MOD}+0`)
+  await page.getByTestId('canvas').press(`${MOD}+0`)
   await expect.poll(step).toBe('20px')
-  await page.keyboard.press(`${MOD}+=`)
+  await page.getByTestId('canvas').press(`${MOD}+=`)
   await expect.poll(step).toBe('25px')
 
   await expect(page.getByTestId('snap-toggle')).toHaveAttribute('aria-pressed', 'false')
@@ -103,8 +103,8 @@ test('resizing snaps the right edge to a grid line', async ({ page }) => {
 test('zoomed in, snapping still uses world grid points', async ({ page }) => {
   const note = await addNote(page, 'zoomed pup', 0.45, 0.45)
   await snapOn(page)
-  await page.keyboard.press(`${MOD}+=`)
-  await page.keyboard.press(`${MOD}+=`)
+  await page.getByTestId('canvas').press(`${MOD}+=`)
+  await page.getByTestId('canvas').press(`${MOD}+=`)
   await clickEmpty(page)
   const p = await at(page, 0.5, 0.5)
   void p

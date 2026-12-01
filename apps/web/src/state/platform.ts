@@ -43,7 +43,7 @@ const keychainTokenStore = {
     if (isTauri) await invoke('set_token', { token })
   },
   async clear() {
-    if (isTauri) await invoke('clear_token').catch(() => undefined)
+    if (isTauri) await invoke('clear_token')
   },
 }
 

@@ -127,8 +127,8 @@ export async function freshBoard(page: Page, name = `Test ${Math.random().toStri
 }
 
 /** Await the queue and network state, independently of quiet presentation. */
-export async function waitForSync(page: Page) {
-  await expect.poll(async () => page.getByTestId('sync-status').evaluate((el) => `${el.getAttribute('data-sync-state')}:${el.getAttribute('data-pending')}:${el.getAttribute('data-uploads')}`), { timeout: 15000 }).toBe('idle:0:0')
+export async function waitForSync(page: Page, timeout = 15_000) {
+  await expect.poll(async () => page.getByTestId('sync-status').evaluate((el) => `${el.getAttribute('data-sync-state')}:${el.getAttribute('data-pending')}:${el.getAttribute('data-uploads')}`), { timeout }).toBe('idle:0:0')
 }
 
 /** Access changes racing a fixture write are retried against fresh authorization. */
