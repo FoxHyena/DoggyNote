@@ -56,7 +56,7 @@ export const [damagedImage, setDamagedImage] = createSignal<string | null>(null)
 export async function repairDamagedImage(id: string, file: File) {
   if (!(await pendingUploads()).includes(id)) return
   const card = Object.values(doc.objs).find((object): object is Card<'image'> =>
-    object.kind === 'card' && object.type === 'image' && (object as Card<'image'>).content.assetId === id)
+    object.kind === 'card' && object.type === 'image' && (object as Card<'image'>).content?.assetId === id)
   await repairImage(id, file, card?.content)
   await syncNow()
 }
@@ -76,8 +76,8 @@ async function uploadAssets() {
           if (size === 'small') {
             const usesSmall = Object.values(doc.objs).some(object => {
               if (object.kind !== 'card' || object.type !== 'image') return false
-              const { assetId, sizes } = (object as Card<'image'>).content
-              return assetId === id && sizes?.includes('small')
+              const content = (object as Card<'image'>).content
+              return content?.assetId === id && Array.isArray(content.sizes) && content.sizes.includes('small')
             })
             if (!usesSmall) continue
           }
@@ -131,7 +131,7 @@ async function readyChanges() {
   const held = new Set<string>()
   for (const { id } of changes) {
     const card = doc.base(id)
-    if (card?.kind === 'card' && card.type === 'image' && queued.has((card as Card<'image'>).content.assetId)) held.add(id)
+    if (card?.kind === 'card' && card.type === 'image' && queued.has((card as Card<'image'>).content?.assetId)) held.add(id)
   }
   return changes.filter(({ id }) => {
     const object = doc.base(id)

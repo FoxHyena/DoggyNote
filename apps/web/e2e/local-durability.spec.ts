@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { addNote, cardByText, freshBoard, pullAllObjects, waitForSync } from './helpers.ts'
+import { addNote, cardByText, freshBoard, postSync, pullAllObjects, waitForSync } from './helpers.ts'
 
 async function png(page: Page, color = "black") {
   const data = await page.evaluate(fill => {
@@ -261,11 +261,17 @@ test('an unidentified legacy recovery cache stays isolated even when its objects
 test('a partial local image can be repaired without changing its card or asset ID', async ({ page }) => {
   await freshBoard(page)
   await waitForSync(page)
+  const malformed = `0000-${crypto.randomUUID()}`
+  const boardId = page.url().split('/').pop()!
+  const unrelated = { id: malformed, boardId, kind: 'card', type: 'image', content: null, x: 600, y: 100, w: 100, h: 100, createdAt: 1 }
+  expect((await postSync(page.request, { data: { changes: [{ id: malformed, patch: unrelated }] } })).ok()).toBe(true)
+  await page.reload()
+  await waitForSync(page)
   await page.route('**/api/assets/*/*', route => route.request().method() === 'PUT' ? route.fulfill({ status: 503 }) : route.continue())
   const file = { name: 'original.png', mimeType: 'image/png', buffer: await png(page) }
   await page.getByTestId('image-input').setInputFiles(file)
   await expect(page.getByTestId('sync-status')).toHaveAttribute('data-sync-state', 'error')
-  const card = await page.getByTestId('card').getAttribute('data-card-id')
+  const card = await page.locator(`[data-testid="card"]:not([data-card-id="${malformed}"])`).getAttribute('data-card-id')
   const asset = await page.evaluate(() => new Promise<string>((resolve, reject) => {
     const request = indexedDB.open('doggynote')
     request.onerror = () => reject(request.error)
