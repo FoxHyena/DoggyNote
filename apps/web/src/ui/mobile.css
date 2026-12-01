@@ -198,7 +198,7 @@ html[data-input='touch'] :is(input:not([type='checkbox'], [type='radio'], [type=
   .tauri .topbar .crumb.current { max-width: none; font-size: 16px; font-weight: 650; }
   .topbar .board-heading { gap: 0; }
   .topbar .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; }
-  .topbar .crumb.current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .crumb.current { min-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .topbar .share-permission { flex-shrink: 0; font-size: 11px; }
   .topbar .board-actions-review { display: none; }
 
@@ -424,8 +424,8 @@ html[data-touch-editing] .canvas-controls { visibility: hidden; }
 @keyframes banner-in { from { opacity: 0; transform: translateY(-6px); } }
 @media (max-width: 599px), (pointer: coarse) and (max-height: 500px) {
   /* Give the board's name the room: compact header buttons, a small save mark. */
-  .topbar .icon-btn { min-width: 40px; padding-inline: 8px; }
-  .topbar .save-status-wrap .sync-status { min-width: 32px; padding-inline: 4px; }
+  .topbar .icon-btn { min-width: 44px; padding-inline: 8px; }
+  .topbar .save-status-wrap .sync-status { min-width: 44px; padding-inline: 4px; }
 }
 @media (pointer: coarse) and (max-height: 500px) {
   /* Side-by-side dock labels: the count goes inline, not on the icon. */
@@ -433,7 +433,10 @@ html[data-touch-editing] .canvas-controls { visibility: hidden; }
   .mobile-dock .count-inline { display: inline; }
 }
 
-.app:has(.selection-bar.docked) .canvas-controls { visibility: hidden; }
+@media (max-width: 359px) {
+  .topbar, .tauri .topbar, .topbar .board-actions { gap: 0; }
+}
+.app:has(.selection-bar.docked) :is(.canvas-controls, .mobile-dock) { visibility: hidden; }
 
 /* Tablets and touch laptops: the docked bar floats above the bottom edge, one row. */
 @media (min-width: 600px) and (min-height: 501px) {
@@ -471,7 +474,12 @@ html[data-touch-editing] .canvas-controls { visibility: hidden; }
   .selection-bar.docked .bar-actions .bar-btn { flex: 0 0 auto; min-width: 64px; }
 }
 @media (max-width: 599px), (pointer: coarse) and (max-height: 500px) {
-  .share-head { top: -28px; margin-top: -28px; padding-top: 28px; }
+  /* Keep the grip and Close in separate rows, even as the keyboard
+     resizes the sheet or the list of people finishes loading. */
+  .menu.share-panel { display: flex; flex-direction: column; overflow: hidden; }
+  .share-panel .sheet-grip, .share-panel .share-head { flex: none; }
+  .share-panel .share-head { position: static; margin-top: 0; padding-top: 0; }
+  .share-panel .share-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .share-permission-field select { height: 44px; }
 }
 .install-help { padding-left: 12px; }
@@ -546,7 +554,7 @@ html[data-input='touch'] .card > .connect-handle { border-color: var(--dn-select
 }
 @media (max-width: 599px), (pointer: coarse) and (max-height: 500px) {
   /* V2-04: when all's saved, the save mark is just a small tick; problems still get words. */
-  .topbar .save-status-wrap .sync-status:not(.attention) { min-width: 28px; padding-inline: 2px; }
+  .topbar .save-status-wrap .sync-status:not(.attention) { min-width: 44px; padding-inline: 2px; }
 }
 
 /* A paw print where a finger asks for something (double-tap, long-press). */

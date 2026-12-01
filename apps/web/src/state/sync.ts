@@ -1,8 +1,8 @@
 import { removalWithoutRestore } from './syncRemovals.ts'
-import { clearProfiles, installProfiles } from './profiles.ts'
+import { clearProfiles, installProfiles, profileRevision } from './profiles.ts'
 import type { Profile } from '@doggynote/core'
 import { createSignal } from 'solid-js'
-import { isArea, isAreaItem, orderedAreaChanges, type Obj } from '@doggynote/core'
+import { isArea, isAreaItem, orderedAreaChanges, type Obj, type Card } from '@doggynote/core'
 import { repairAreaRemovals, detachLockedCreates } from './areas.ts'
 import * as doc from './doc.ts'
 import * as idb from './idb.ts'
@@ -10,7 +10,7 @@ import { ApiError, api } from './api.ts'
 import { accessRevision, canEditBoard, refreshAccess } from './access.ts'
 import { loadRecovery, preserveActiveEdit, preserveDenied } from './recovery.ts'
 import { cancelEdit, editingId } from './ui.ts'
-import { SIZES, localBlob, markUploaded, onAssetQueued, pendingUploads, type AssetSize } from './assets.ts'
+import { SIZES, repairImage, localBlob, markUploaded, onAssetQueued, pendingUploads, type AssetSize } from './assets.ts'
 import { showToast } from './toast.ts'
 import { COPY } from '@doggynote/theme'
 import { PUSH_CHUNK, budgetChanges } from './pushBudget.ts'
@@ -35,6 +35,7 @@ const LIVE_POLL_MS = 60_000
 let cursor = 0
 let running: Promise<void> | null = null
 let again = false
+let pushWhileUploading: (() => void) | null = null
 let pushTimer: ReturnType<typeof setTimeout> | null = null
 let onSignedOut: (() => void) | null = null
 let syncedAccessRevision = ''
@@ -49,18 +50,95 @@ function finishInitialRead() {
 /** Set by realtime: a connected room pushes `changed`, so the poll can slow down. */
 export function setRoomLive(live: boolean) { roomLive = live }
 
+class IncompleteImage extends Error {}
+export const [damagedImage, setDamagedImage] = createSignal<string | null>(null)
+
+export async function repairDamagedImage(id: string, file: File) {
+  if (!(await pendingUploads()).includes(id)) return
+  const card = Object.values(doc.objs).find((object): object is Card<'image'> =>
+    object.kind === 'card' && object.type === 'image' && (object as Card<'image'>).content?.assetId === id)
+  await repairImage(id, file, card?.content)
+  await syncNow()
+}
+
 async function uploadAssets() {
   const uploads = await pendingUploads()
   setPendingUploadsCount(uploads.length)
+  if (damagedImage() && !uploads.includes(damagedImage()!)) setDamagedImage(null)
+  let firstError: unknown
   for (const id of uploads) {
-    for (const size of Object.keys(SIZES) as AssetSize[]) {
-      const blob = await localBlob(id, size)
-      if (!blob) continue
-      await api(`/api/assets/${id}/${size}`, { method: 'PUT', body: blob, headers: { 'content-type': blob.type } })
+    try {
+      for (const size of Object.keys(SIZES) as AssetSize[]) {
+        const blob = await localBlob(id, size)
+        if (!blob) {
+          // Early versions produced only thumb, medium and full. A modern
+          // card advertising small still needs its small rendition.
+          if (size === 'small') {
+            const usesSmall = Object.values(doc.objs).some(object => {
+              if (object.kind !== 'card' || object.type !== 'image') return false
+              const content = (object as Card<'image'>).content
+              return content?.assetId === id && Array.isArray(content.sizes) && content.sizes.includes('small')
+            })
+            if (!usesSmall) continue
+          }
+          setDamagedImage(previous => previous ?? id)
+          throw new IncompleteImage('An image is missing a local copy. Choose the original image to finish its upload.')
+        }
+        await api(`/api/assets/${id}/${size}`, { method: 'PUT', signal: AbortSignal.timeout(30_000), body: blob, headers: { 'content-type': blob.type } })
+      }
+      await markUploaded(id)
+      if (damagedImage() === id) setDamagedImage(null)
+      setPendingUploadsCount((count) => Math.max(0, count - 1))
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error
+      firstError ??= error
     }
-    await markUploaded(id)
-    setPendingUploadsCount((count) => Math.max(0, count - 1))
   }
+  return firstError
+}
+
+/** A large or stalled photo batch can take minutes. Continue pushing unrelated
+ * edits during its PUTs. Serialize pushes, and join them before the final pull. */
+async function uploadWithEdits() {
+  let writing: Promise<void> | undefined
+  let changed = false
+  let writeError: unknown
+  pushWhileUploading = () => {
+    if (writeError) return
+    changed = true
+    writing ??= (async () => {
+      do {
+        changed = false
+        await push()
+      } while (changed)
+    })().catch(error => { writeError = error }).finally(() => { writing = undefined })
+  }
+  try { return await uploadAssets() }
+  finally {
+    pushWhileUploading = null
+    await writing
+    if (writeError) throw writeError
+  }
+}
+
+async function readyChanges() {
+  // Snapshot the outbox first. An import writes its upload marker before creating
+  // the card, including imports that finish while a previous push is in flight.
+  const changes = doc.pendingOutbox()
+  if (!changes.length) return changes
+  const queued = new Set(await pendingUploads())
+  if (!queued.size) return changes
+  const held = new Set<string>()
+  for (const { id } of changes) {
+    const card = doc.base(id)
+    if (card?.kind === 'card' && card.type === 'image' && queued.has((card as Card<'image'>).content?.assetId)) held.add(id)
+  }
+  return changes.filter(({ id }) => {
+    const object = doc.base(id)
+    if (object?.kind === 'comment' || object?.kind === 'stroke') return !held.has(object.cardId)
+    if (object?.kind === 'connection') return !held.has(object.from) && !held.has(object.to)
+    return !held.has(id)
+  })
 }
 
 async function push() {
@@ -70,7 +148,7 @@ async function push() {
     await doc.flush()
     // One request carries at most PUSH_CHUNK changes and about 2000 keys: a table's fields go
     // over consecutive pushes, and ackOutbox below removes only what each one carried.
-    const { send: pending, complete } = budgetChanges(orderedAreaChanges(doc.pendingOutbox(), doc.get))
+    const { send: pending, complete } = budgetChanges(orderedAreaChanges(await readyChanges(), doc.get))
     if (!pending.length) return
     try {
       const res = await api<{ detachedIds?: string[] }>('/api/sync', { method: 'POST', json: { changes: pending.map((p) => ({ id: p.id, patch: { ...p.patch, id: p.id } })) } })
@@ -111,7 +189,7 @@ async function push() {
 }
 
 const writable = (object: Obj) => canEditBoard(object.kind === 'board' ? object.id : object.boardId)
-type SyncPull = { profiles?: Profile[]; objects: Obj[]; cursor: number; more: boolean; epoch: string; accessRevision: string; reset: boolean }
+type SyncPull = { profiles?: Profile[]; profileRevision?: string; objects: Obj[]; cursor: number; more: boolean; epoch: string; accessRevision: string; reset: boolean }
 
 /** A large cross-board move cannot move a parent and all its references in one
  * 200-row push. Detach source references first, keeping the intended destination
@@ -126,7 +204,7 @@ async function stageAreaTransfers(ids: string[]) {
   const remote = new Map<string, Obj>()
   let since = 0
   for (;;) {
-    const res = await api<SyncPull>(`/api/sync?since=${since}&accessRevision=${encodeURIComponent(accessRevision())}`)
+    const res = await api<SyncPull>(`/api/sync?since=${since}&accessRevision=${encodeURIComponent(accessRevision())}&profileRevision=${encodeURIComponent(profileRevision())}`)
     for (const object of res.objects) if (!(object as { hidden?: boolean }).hidden) remote.set(object.id, object)
     if (!res.more) break
     since = res.cursor
@@ -157,7 +235,7 @@ async function pull() {
   let snapshotRevision: string | null = null
   for (;;) {
     const revision: string = snapshotRevision ?? syncedAccessRevision
-    const res: SyncPull = await api<SyncPull>(`/api/sync?since=${cursor}&accessRevision=${encodeURIComponent(revision)}`)
+    const res: SyncPull = await api<SyncPull>(`/api/sync?since=${cursor}&accessRevision=${encodeURIComponent(revision)}&profileRevision=${encodeURIComponent(profileRevision())}`)
     const known = await idb.get<string>('meta', 'epoch')
     if (known !== res.epoch) {
       const stale = known !== undefined || cursor > 0
@@ -211,7 +289,7 @@ async function pull() {
       await preserveDenied(denied, 'Your access to this board changed. Download these edits to keep a copy.')
       doc.reconcileSnapshot(snapshot, writable)
     }
-    if (res.profiles) installProfiles(res.profiles)
+    if (res.profiles) installProfiles(res.profiles, true, res.profileRevision)
     syncedAccessRevision = res.accessRevision
     await doc.settleNoteCompositions()
     await doc.flush()
@@ -230,18 +308,24 @@ async function runOnce() {
     // Opening a board needs its authorized snapshot, not every queued image's
     // bytes. A large photo drop can take minutes to upload after a restart.
     finishInitialRead()
-    await uploadAssets()
+    await push()
+    const uploadError = await uploadWithEdits()
     await push()
     await pull()
+    if (uploadError) throw uploadError
     setLastError(null)
     setLastSyncAt(Date.now())
     setSyncState('idle')
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
+      if (e.details.reason === 'account_changed') {
+        location.reload()
+        return
+      }
       clearProfiles()
       setSyncState('signed-out')
       onSignedOut?.()
-    } else if (e instanceof ApiError) {
+    } else if (e instanceof ApiError || e instanceof IncompleteImage) {
       setLastError(e.message)
       setSyncState('error')
     } else {
@@ -259,6 +343,7 @@ async function runOnce() {
 export function syncNow(): Promise<void> {
   if (running) {
     again = true
+    pushWhileUploading?.()
     return running
   }
   running = (async () => {

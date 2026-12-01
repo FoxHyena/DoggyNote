@@ -25,14 +25,13 @@ const MAX_PIXELS = 16_000_000
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)))
 
-/** Free cards in scope (cards inside a column come with their column). */
 function scopeIds(scope: ExportOptions['scope']): Id[] {
-  const free = [...doc.cardsOn(boardId()).filter(c => !c.columnId), ...doc.stickersOn(boardId())].filter(o => !hiddenByColumn(o.id))
-  if (scope === 'board') return free.map((c) => c.id)
+  const visible = [...doc.cardsOn(boardId()), ...doc.stickersOn(boardId())].filter(o => !hiddenByColumn(o.id))
+  if (scope === 'board') return visible.filter(o => o.kind !== 'card' || !o.columnId).map(o => o.id)
   const sel = selection()
   const include = new Set(sel)
-  for (const item of free) if (sel.has(item.id) && isArea(item)) for (const member of areaFamily(item, free)) include.add(member.id)
-  return free.filter(c => include.has(c.id)).map(c => c.id)
+  for (const item of visible) if (sel.has(item.id) && isArea(item)) for (const member of areaFamily(item, visible)) include.add(member.id)
+  return visible.filter(o => include.has(o.id)).map(o => o.id)
 }
 
 /** Waits (up to ~5 s) until every image shows its final size. */
@@ -83,8 +82,17 @@ export async function renderPng(opts: ExportOptions): Promise<Rendered> {
     if (!world) throw new Error('Nothing to export')
     await imagesReady(world)
 
-    const rects = ids.map((id) => rectOf(id)).filter((r): r is Rect => !!r)
-    const b = union(rects)!
+    const bounds = new Map<Id, Rect>()
+    const partialColumns = new Set<Id>()
+    for (const id of ids) {
+      const rect = rectOf(id)
+      if (!rect) continue
+      bounds.set(id, rect)
+      const column = doc.getCard(id)?.columnId
+      if (column && !keep.has(column)) partialColumns.add(column)
+    }
+    const b = union([...bounds.values()])
+    if (!b) throw new Error('There are no visible items to export.')
     const box = { x: Math.floor(b.x - PAD), y: Math.floor(b.y - PAD), w: Math.ceil(b.w + PAD * 2), h: Math.ceil(b.h + PAD * 2) }
     const scale = Math.min(opts.scale, Math.sqrt(MAX_PIXELS / (box.w * box.h)))
     if (scale < 0.25) throw new Error('This is too big to export as one picture. Try exporting a selection.')
@@ -96,7 +104,10 @@ export async function renderPng(opts: ExportOptions): Promise<Rendered> {
       const sticker = n.getAttribute('data-sticker-id')
       if (sticker && !keep.has(sticker)) return false
       const card = n.getAttribute('data-card-id')
-      if (card && n.classList.contains('free') && !keep.has(card)) return false
+      if (card && !keep.has(card) && !partialColumns.has(card)) {
+        const column = doc.getCard(card)?.columnId
+        if (!column || !keep.has(column)) return false
+      }
       const conn = n.getAttribute('data-connection-id') ?? n.getAttribute('data-connection-end-id')
       if (conn) {
         const c = doc.get(conn)
@@ -118,6 +129,20 @@ export async function renderPng(opts: ExportOptions): Promise<Rendered> {
       // The connector layer is a 1×1 SVG that overflows onto the board; a
       // clone gets clipped to that box, so size it to the export area.
       onCloneNode: (clone) => {
+        // A selected member needs its column while styles are copied. Lift the
+        // finished clone into world coordinates before the image is rendered.
+        for (const shell of (clone as Element).querySelectorAll<HTMLElement>('.card-column')) {
+          if (!partialColumns.has(shell.dataset.cardId!)) continue
+          for (const member of shell.querySelectorAll<HTMLElement>('.card.in-column')) {
+            const rect = bounds.get(member.dataset.cardId!)
+            if (!rect) continue
+            // The computed clone contains logical inset properties too.
+            member.style.setProperty('inset', `${rect.y}px auto auto ${rect.x}px`, 'important')
+            Object.assign(member.style, { position: 'absolute', zIndex: shell.style.zIndex, width: `${rect.w}px`, height: `${rect.h}px`, margin: '0' })
+            shell.before(member)
+          }
+          shell.remove()
+        }
         for (const svg of (clone as Element).querySelectorAll?.('svg.connections') ?? []) {
           svg.setAttribute('width', String(box.w))
           svg.setAttribute('height', String(box.h))

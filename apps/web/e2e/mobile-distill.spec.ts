@@ -11,6 +11,8 @@ test('Add uses one aligned compact button grid with three leading cards', async 
   await expect(sheet.locator('.add-primary-note')).toHaveCount(1)
   await expect(sheet.getByRole('menuitem')).toHaveCount(17)
   await expect(sheet.getByTestId('add-chat')).toBeVisible()
+  await expect(sheet.getByTestId('add-line')).toHaveAccessibleName('Connect')
+  await expect(sheet.getByTestId('add-draw')).toHaveAccessibleName('Board ink')
   for (const width of [page.viewportSize()!.width, 320]) {
     await page.setViewportSize({ width, height: page.viewportSize()!.height })
     // Header, three leading cards, then five rows including Chat, Area, Sketch and Draw.

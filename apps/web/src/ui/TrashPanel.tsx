@@ -1,7 +1,9 @@
 import { SheetGrip } from './SheetGrip.tsx'
 import { installCanvasPanel } from './canvasPanel.ts'
 import './canvas-entry.css'
-import { For, Show, createMemo } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
+import { Portal } from 'solid-js/web'
+import { installModalKeys } from './agentDialog.ts'
 import { cardLabel, type Card, type Sticker } from '@doggynote/core'
 import { COPY, boardDisplayTitle } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
@@ -22,6 +24,15 @@ export function TrashPanel() {
   // Re-read whenever the document index changes (a restore, a new burial).
   const items = createMemo(() => (doc.index(), trashOpen() ? doc.trashedOn(boardId()) : []))
   const comments = createMemo(() => (doc.index(), trashOpen() ? doc.trashedCommentsOn(boardId()) : []))
+  const [pending, setPending] = createSignal<{ items: Set<string>; comments: Set<string> } | null>(null)
+  createEffect(on([boardId, trashOpen], () => setPending(null)))
+  const closeConfirmation = () => {
+    setPending(null)
+    queueMicrotask(() => {
+      const target = panel?.querySelector<HTMLElement>('[data-testid="empty-trash"]') ?? panel?.querySelector<HTMLElement>('.trash-head button')
+      target?.focus({ preventScroll: true })
+    })
+  }
   return (
     <Show when={trashOpen()}>
       <aside ref={panel} class="trash" data-testid="trash-panel" aria-label={COPY.trash}><SheetGrip onDismiss={() => setTrashOpen(false)} />
@@ -61,15 +72,44 @@ export function TrashPanel() {
           <button
             class="danger-btn"
             data-testid="empty-trash"
-            onClick={() => {
-              if (items().length) emptyTrash(items())
-              purgeComments(comments().map((m) => m.id))
-            }}
+            onClick={() => setPending({ items: new Set(items().map(c => c.id)), comments: new Set(comments().map(m => m.id)) })}
           >
             <Icon name="trash" size={16} /> Empty {COPY.trash.toLowerCase()}
           </button>
         </Show>
+        <Show when={pending()}>{snapshot => <Portal>
+          <ConfirmEmpty itemCount={snapshot().items.size} commentCount={snapshot().comments.size} cancel={closeConfirmation} confirm={() => {
+            // Newly buried items and anything restored while the prompt was open stay put.
+            const cards = items().filter(c => snapshot().items.has(c.id))
+            const archived = comments().filter(m => snapshot().comments.has(m.id))
+            if (cards.length) emptyTrash(cards)
+            if (archived.length) purgeComments(archived.map(m => m.id))
+            closeConfirmation()
+          }} />
+        </Portal>}</Show>
       </aside>
     </Show>
   )
+}
+
+function ConfirmEmpty(props: { itemCount: number; commentCount: number; cancel: () => void; confirm: () => void }) {
+  let dialog!: HTMLElement, cancelButton!: HTMLButtonElement
+  const counts = () => [
+    props.itemCount && `${props.itemCount} board ${props.itemCount === 1 ? 'item' : 'items'}`,
+    props.commentCount && `${props.commentCount} ${props.commentCount === 1 ? 'comment' : 'comments'}`,
+  ].filter(Boolean).join(' and ')
+  onMount(() => {
+    cancelButton.focus({ preventScroll: true })
+    onCleanup(installModalKeys(dialog, props.cancel, cancelButton))
+  })
+  return <div class="dialog-backdrop">
+    <section ref={dialog} class="dialog confirm-empty" role="alertdialog" aria-modal="true" aria-labelledby="empty-title" aria-describedby="empty-description">
+      <h2 id="empty-title">Empty {COPY.trash.toLowerCase()}?</h2>
+      <p id="empty-description">Delete {counts()} from this board’s {COPY.trash.toLowerCase()}.{props.commentCount ? ' Comment text will be permanently deleted.' : ''}</p>
+      <div class="empty-actions">
+        <button ref={cancelButton} class="bar-btn" onClick={props.cancel}>Cancel</button>
+        <button class="danger-btn" onClick={props.confirm}>Empty {COPY.trash.toLowerCase()}</button>
+      </div>
+    </section>
+  </div>
 }

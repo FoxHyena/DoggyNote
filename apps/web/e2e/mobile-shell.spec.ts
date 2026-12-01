@@ -26,14 +26,18 @@ async function isSheet(page: Page, sheet: Locator) {
 test('the dock replaces the tool rail and everything fits across the screen', async ({ page }) => {
   await expect(page.getByTestId('mobile-dock')).toBeVisible()
   await expect(page.locator('aside.toolbar')).toHaveCount(0)
-  const vp = page.viewportSize()!
-  for (const id of ['board-navigation', 'open-fetch', 'dock-add', 'toybox-button', 'tool-trash', 'board-name', 'share', 'board-more', 'account']) {
-    const b = (await page.getByTestId(id).boundingBox())!
-    expect(b.x, id).toBeGreaterThanOrEqual(0)
-    expect(b.x + b.width, id).toBeLessThanOrEqual(vp.width + 1)
-    expect(b.height, `${id} is a thumb-sized target`).toBeGreaterThanOrEqual(44)
+  for (const width of [page.viewportSize()!.width, 320]) {
+    await page.setViewportSize({ width, height: page.viewportSize()!.height })
+    const vp = page.viewportSize()!
+    for (const id of ['board-navigation', 'open-fetch', 'dock-add', 'toybox-button', 'tool-trash', 'parent-boards', 'board-name', 'sync-status', 'collaborators', 'share', 'board-more', 'account']) {
+      const b = (await page.getByTestId(id).boundingBox())!
+      expect(b.x, id).toBeGreaterThanOrEqual(0)
+      expect(b.x + b.width, id).toBeLessThanOrEqual(vp.width + 1)
+      expect(b.width, `${id} target width`).toBeGreaterThanOrEqual(44)
+      expect(b.height, `${id} is a thumb-sized target`).toBeGreaterThanOrEqual(44)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
 test('the mobile title opens Your spaces; renaming is an explicit action in either entry point', async ({ page }) => {
@@ -158,12 +162,15 @@ test('selecting a card docks the actions along the bottom', async ({ page }) => 
   await tapOn(page, cardByText(page, 'Docked'))
   const bar = page.getByTestId('selection-bar')
   await expect(bar).toHaveClass(/docked/)
+  await expect(page.getByRole('navigation', { name: 'Quick actions' })).toHaveCount(0)
+  await expect(page.getByTestId('mobile-dock')).toBeHidden()
   await isSheet(page, bar)
   await expect(page.getByTestId('canvas-controls')).toBeHidden()
   await chooseCardColour(page, 'sky')
   await expect(cardByText(page, 'Docked')).toHaveClass(/colored/)
   await page.getByTestId('selection-done').tap()
   await expect(bar).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Quick actions' })).toBeVisible()
 })
 
 test('Connect in the bar ties two cards together', async ({ page }) => {

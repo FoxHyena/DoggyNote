@@ -20,7 +20,7 @@ test('1,000 members in one area stay individually culled with smooth pan and low
   const frames=await page.evaluate(()=>{const w=window as unknown as {areaFrames:number[];areaStop:boolean};w.areaStop=true;return w.areaFrames.slice(4).sort((a,b)=>a-b)})
   const p95=frames[Math.floor(frames.length*.95)]!
   expect(frames.length).toBeGreaterThan(30);expect(p95).toBeLessThan(33.4)
-  await page.keyboard.press('ControlOrMeta+1');await expect(page.getByTestId('lod-layer')).toBeVisible();await expect(page.getByTestId('card')).toHaveCount(0)
+  await page.getByTestId('canvas').press('ControlOrMeta+1');await expect(page.getByTestId('lod-layer')).toBeVisible();await expect(page.getByTestId('card')).toHaveCount(0)
   await waitForSync(page)
   const cdp=await page.context().newCDPSession(page);await cdp.send('Performance.enable');await cdp.send('HeapProfiler.collectGarbage')
   const {metrics}=await cdp.send('Performance.getMetrics');const heap=metrics.find(m=>m.name==='JSHeapUsedSize')!.value/1024/1024

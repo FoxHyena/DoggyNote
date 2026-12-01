@@ -46,9 +46,9 @@ export function BoardCard(props: CardProps<'board'>) {
       <Show
         when={props.editing}
         fallback={
-          <div class="board-title" data-testid="board-title">
-            {boardDisplayTitle(board(), UNTITLED_BOARD)}
-          </div>
+          <Show when={props.readOnly} fallback={<div class="board-title" data-testid="board-title">{boardDisplayTitle(board(), UNTITLED_BOARD)}</div>}>
+            <a class="board-title" data-testid="board-title" data-nodrag href={`#/b/${encodeURIComponent(props.card.content.boardId)}`}>{boardDisplayTitle(board(), UNTITLED_BOARD)}</a>
+          </Show>
         }
       >
         <input

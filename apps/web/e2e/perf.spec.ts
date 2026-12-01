@@ -169,7 +169,7 @@ test('1,000 cards + 300 images: smooth pan and zoom, culled DOM, small heap @per
   const bigImages = await p.locator('[data-testid="card-image"]').count()
 
   // At 100%, culling keeps the DOM small.
-  await p.keyboard.press('ControlOrMeta+0')
+  await p.getByTestId('canvas').press('ControlOrMeta+0')
   await p.waitForTimeout(400)
   const mountedAt100 = await p.getByTestId('card').count()
   const box = (await p.getByTestId('canvas').boundingBox())!

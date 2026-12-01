@@ -7,7 +7,7 @@ import { user } from './session.ts'
 import { canEditBoard, canReadBoard } from './access.ts'
 import { boardId, endEdit, select } from './ui.ts'
 import { frameChat } from '../canvas/chatViewport.ts'
-import { syncNow } from './sync.ts'
+import { syncPendingChanges } from './syncPending.ts'
 import * as doc from './doc.ts'
 import * as idb from './idb.ts'
 
@@ -45,17 +45,8 @@ export async function discoverChatProviders() {
   } catch { setProviderProblem('Local providers could not be checked. Update or restart the Mac app, then retry.') }
 }
 export type Capture = { context: ContextSnapshot; version: string }
-/** A measured height may land while a sync push is in flight. Drain that follow-up too. */
-export async function syncChatChanges() {
-  for (let attempt = 0; attempt < 4; attempt++) {
-    await syncNow()
-    if (!doc.outboxSize()) return
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-  }
-  throw new Error('Your local changes are waiting to sync. Reconnect and try again. Your edits are preserved.')
-}
 export async function inspectChat(id: string): Promise<Capture> {
-  await syncChatChanges()
+  await syncPendingChanges()
   return api(`/api/chats/${encodeURIComponent(id)}/context`)
 }
 const threads = new Map<string, [Accessor<ChatThread | null>, Setter<ChatThread | null>]>()
@@ -326,7 +317,7 @@ export async function sendChat(chatId: string, prompt: string, provider: ChatPro
   await startChatRuntime()
   const prior = [...bindings.values()].find((b) => b.chatId === chatId && b.owner === owner && !b.input && b.snapshot.status === 'running')
   if (localChatRun(chatId)?.status === 'running' && !prior) throw new Error('A turn is already running.')
-  await syncChatChanges()
+  await syncPendingChanges()
   await loadChat(chatId)
   if (signingOut || owner !== user()?.id) throw new Error('The session changed. This message has not been sent.')
   const runId = prior?.begin.operationId ?? newId()
@@ -396,16 +387,15 @@ export async function finishChatRunsBeforeLogout() {
       ])
     } finally { clearTimeout(timeout) }
     if ([...bindings.values()].some((binding) => binding.owner === user()?.id && binding.pendingFinal && binding.snapshot.answer)) throw new Error('Local work stopped, but its answer is still saving. Reconnect and try signing out again.')
-    const owner = user()?.id
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith(draftPrefix)) {
-        try { if (JSON.parse(key.slice(draftPrefix.length))[0] === owner) localStorage.removeItem(key) } catch { /* not one of our keys */ }
-      }
-    }
+    // Draft keys include the owner. A later login to this account can resume them.
     setChatAnnouncement('')
   } catch (error) {
-    signingOut = false
-    if (isTauri) { const { invoke } = await import('@tauri-apps/api/core'); await invoke('chat_begin_session').catch(() => {}) }
+    await resumeAfterFailedLogout()
     throw error
   }
+}
+
+export async function resumeAfterFailedLogout() {
+  signingOut = false
+  if (isTauri) { const { invoke } = await import('@tauri-apps/api/core'); await invoke('chat_begin_session').catch(() => {}) }
 }

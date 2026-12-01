@@ -2,13 +2,13 @@ import { SheetGrip } from './SheetGrip.tsx'
 import { armedSticker, suggestions, openStickers, setStickerTrayOpen, stickerTrayOpen } from '../state/stickers.ts'
 import { For, Show, createSignal } from 'solid-js'
 import { COPY } from '@doggynote/theme'
-import { LOD_ZOOM, zoomAt, type CardType } from '@doggynote/core'
+import type { CardType } from '@doggynote/core'
 import { openChat } from '../state/chats.ts'
-import { camera, setCamera, setPaletteOpen, setTrashOpen, trashOpen, viewport } from '../state/ui.ts'
+import { setPaletteOpen, setTrashOpen, trashOpen } from '../state/ui.ts'
 import { addAnyFiles, addImages } from '../canvas/paste.ts'
 import { BoardNavigation } from './BoardNavigation.tsx'
 import { ToyboxButton } from './ToyboxPanel.tsx'
-import { PRIMARY_TOOLS, MORE_TOOLS, centrePlacement, modeTool, useTool, type Tool } from './Toolbar.tsx'
+import { PRIMARY_TOOLS, MORE_TOOLS, centrePlacement, useTool, type Tool } from './Toolbar.tsx'
 import { Icon } from './icons.tsx'
 import { installMenu } from './menu.ts'
 
@@ -46,15 +46,8 @@ function AddButton() {
   let root!: HTMLDivElement, trigger!: HTMLButtonElement, photo!: HTMLInputElement, camInput!: HTMLInputElement, files!: HTMLInputElement
   installMenu(open, () => setOpen(false), () => root, () => trigger)
 
-  // Zoomed out there's no card DOM to type into; come in to 100% first.
-  const comeClose = () => {
-    if (camera().zoom >= LOD_ZOOM) return
-    const v = viewport()
-    setCamera(zoomAt(camera(), { x: v.width / 2, y: v.height / 2.6 }, 1))
-  }
   const add = (type: Tool['id']) => {
     setOpen(false)
-    if (!modeTool(type)) comeClose()
     // Synchronous, inside the tap, so a new note's editor gets the keyboard on iOS.
     const id = useTool(type, () => centrePlacement(type as CardType))
     if (id && type === 'chat') openChat(id)
@@ -91,7 +84,12 @@ function AddButton() {
             </For>
           </div>
           <div class="add-grid add-secondary" role="group" aria-label="More things to add">
-            <For each={MORE_TOOLS}>{(t) => <button class="bar-btn add-tile" role="menuitem" data-testid={`add-${t.id}`} onClick={() => add(t.id)}><span class="add-tile-icon"><Icon size={20} name={t.icon} /></span><span class="add-label">{t.label}</span></button>}</For>
+            <For each={MORE_TOOLS}>{(t) => (
+              <button class="bar-btn add-tile" role="menuitem" data-testid={`add-${t.id}`} onClick={() => add(t.id)}>
+                <span class="add-tile-icon"><Icon size={20} name={t.icon} /></span>
+                <span class="add-label">{t.id === 'line' ? 'Connect' : t.id === 'draw' ? 'Board ink' : t.label}</span>
+              </button>
+            )}</For>
             <button class="bar-btn add-tile" role="menuitem" data-testid="add-stickers" onClick={() => { setOpen(false); openStickers() }}><span class="add-tile-icon"><Icon size={20} name="sticker" /></span><span class="add-label">Stickers</span></button>
             <button class="bar-btn add-tile" role="menuitem" data-testid="add-photo" onClick={() => pick(photo)}>
               <span class="add-tile-icon"><Icon size={20} name="image" /></span>

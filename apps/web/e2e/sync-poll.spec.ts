@@ -14,6 +14,20 @@ function countRounds(page: Page) {
   return rounds
 }
 
+test('closing save details does not start another sync', async ({ page }) => {
+  await page.clock.install()
+  await freshBoard(page)
+  await waitForSync(page)
+  await page.getByTestId('sync-status').click()
+  await expect(page.getByTestId('sync-details')).toBeVisible()
+  await waitForSync(page)
+  const rounds = countRounds(page)
+  await page.getByTestId('sync-status').click()
+  await expect(page.getByTestId('sync-details')).toBeHidden()
+  await page.clock.runFor(300)
+  expect(rounds.n).toBe(0)
+})
+
 test('a live board polls once a minute instead of every 10 seconds', async ({ page }) => {
   await page.clock.install()
   await freshBoard(page)

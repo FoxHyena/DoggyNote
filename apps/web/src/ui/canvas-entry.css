@@ -10,14 +10,19 @@
   padding: 8px 6px;
   background: var(--dn-panel);
   border-right: 1px solid var(--dn-border);
-  overflow-y: auto;
+  overflow: hidden;
   min-height: 0;
   z-index: 20;
 }
 
-.toolbar-spacer {
-  flex: 1;
+.toolbar-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
+
+.toolbar > .tool:last-of-type { margin-top: auto; }
 
 .toolbar-sep {
   height: 1px;
@@ -371,6 +376,8 @@ html[data-input="mouse"] .login-guides a:hover, .login-guides a:focus-visible { 
   outline: none;
 }
 
+.fetch-input::placeholder { color: var(--dn-text-muted); opacity: 1; }
+
 .fetch-input-row kbd {
   font: inherit;
   font-size: 11px;
@@ -601,3 +608,15 @@ html[data-input="mouse"] .fetch-close:hover { color: var(--dn-text); background:
 /* Fades in where it stands: pop-in carries the toolbar's -50% centring shift. */
 @keyframes tip-in { from { opacity: 0; transform: translateY(2px); } }
 @media (prefers-reduced-motion: reduce) { .dn-tooltip { animation: none; } }
+
+.skip-board {
+  position: absolute;
+  z-index: 100;
+  inset: 4px auto auto 4px;
+  transform: translateY(calc(-100% - 8px));
+}
+.skip-board:focus { transform: none; }
+
+.empty-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.confirm-empty { padding: 20px; }
+.confirm-empty p { color: var(--dn-text-muted); }

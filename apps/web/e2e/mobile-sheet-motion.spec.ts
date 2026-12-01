@@ -237,7 +237,14 @@ test('a scrolled Share sheet keeps its grip above the sticky close control', asy
   await page.getByTestId('share').tap()
   const sheet = page.getByTestId('share-panel')
   await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
-  await sheet.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  // A fresh board's short form can fit without scrolling. Add a real link
+  // to exercise the overflowing list and keep the grip and Close reachable.
+  await sheet.getByTestId('create-share').tap()
+  await expect(sheet.getByTestId('share-link')).toHaveCount(1)
+  const content = sheet.locator('.share-content')
+  await expect.poll(() => content.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
+  await content.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
   const box = (await sheet.boundingBox())!
   const grip = (await sheet.getByTestId('sheet-grip').boundingBox())!
   const close = sheet.getByRole('button', { name: 'Close sharing', exact: true })

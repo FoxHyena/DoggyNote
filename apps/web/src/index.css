@@ -793,6 +793,9 @@ html[data-input='mouse'] .connect-handle:hover {
   font-size: 13px;
 }
 
+/* Pointer formatting keeps focus in the editor. Keyboard focus belongs on the command. */
+.fmt:focus { outline: 2px solid var(--dn-selection); outline-offset: -2px; }
+
 html[data-input="mouse"] .fmt:hover {
   background: var(--dn-card-hover);
 }
@@ -1088,6 +1091,9 @@ html[data-input="mouse"] .board-card:hover .board-tile {
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
+
+a.board-title { color: inherit; text-decoration: none; }
+a.board-title:focus-visible { outline: 2px solid var(--dn-selection); outline-offset: 2px; }
 
 .board-title-input {
   text-align: center;
@@ -1588,6 +1594,15 @@ html[data-input="mouse"] .sync-status:hover {
   border: 1px solid var(--dn-border);
   border-radius: 14px;
 }
+
+.sign-out-dialog {
+  margin: auto;
+  width: min(460px, calc(100vw - 32px));
+  color: var(--dn-text);
+}
+.sign-out-dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+.sign-out-dialog h2 { margin: 0; font-size: 18px; }
+.sign-out-dialog button + button { margin-inline-start: 6px; }
 
 .dialog-head {
   display: flex;

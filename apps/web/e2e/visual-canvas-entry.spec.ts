@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { contrast } from '@doggynote/theme'
 import { addNote, freshBoard, postSync } from './helpers.ts'
 
 const widths = [1440, 1024, 720, 600, 360]
@@ -59,6 +60,13 @@ test('Fetch aligns supporting text and keeps keyboard results visible in short v
     await setAppearance(page, theme)
     await page.getByTestId('open-fetch').click()
     const input = page.getByTestId('fetch-input')
+    const appearance = await input.evaluate(el => {
+      const rgbToHex = (color: string) => '#' + color.match(/\d+/g)!.slice(0, 3).map(channel => Number(channel).toString(16).padStart(2, '0')).join('')
+      const placeholder = getComputedStyle(el, '::placeholder')
+      return { color: rgbToHex(placeholder.color), background: rgbToHex(getComputedStyle(el.closest('.fetch')!).backgroundColor), opacity: placeholder.opacity }
+    })
+    expect(appearance.opacity).toBe('1')
+    expect(contrast(appearance.color, appearance.background)).toBeGreaterThanOrEqual(4.5)
     await input.fill('Layout scan')
     const fetch = page.getByTestId('fetch')
     await withinViewport(page, fetch)

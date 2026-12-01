@@ -44,6 +44,9 @@ const DAY = 86_400_000
 const MAX_UPLOADS_PER_DAY = 1000
 /** The guard SQL in applyProposal quotes ids inline, so they are re-checked right before. */
 const SAFE_ID = /^[a-zA-Z0-9_:-]{1,64}$/
+// false marks explicit coordinates. Omission preserves the original proposal wire format.
+const stagedProposalSchema = agentProposalSchema.extend({ placeImagesBelowBoard: z.union([z.string().regex(SAFE_ID), z.literal(false)]).optional() })
+type PriorRequest = Pick<Proposal, 'id' | 'status' | 'request_hash'>
 const active = (o: AgentObject) => !o.deletedAt && !o.purged
 const onBoard = (o: AgentObject) => o.kind === 'board' ? o.id : o.boardId
 const error = (message: string) => { throw new Error(message) }
@@ -67,7 +70,10 @@ async function recordsFor(db: D1Database, ids: Iterable<string>, column: 'id' | 
 
 /** Scope follows canonical ancestry, always intersected with the user's current access. */
 export function inAgentScope(access: Access, credential: Pick<Credential, 'board_ids'>, boardId: string): boolean {
-  const roots = new Set<string>(JSON.parse(credential.board_ids))
+  return withinRoots(access, new Set<string>(JSON.parse(credential.board_ids)), boardId)
+}
+
+function withinRoots(access: Access, roots: Set<string>, boardId: string): boolean {
   const seen = new Set<string>()
   let current: string | null = boardId
   while (current && !seen.has(current)) {
@@ -98,7 +104,9 @@ export function sameAgentState(a: AgentObject, b: AgentObject): boolean {
 
 /** Resolve and validate one proposal without touching live objects. */
 export async function prepareAgentChanges(db: D1Database, access: Access, credential: Credential, user: User, input: AgentProposalInput): Promise<AgentChange[]> {
-  const all = await records(db)
+  // New images cannot move existing families. Only check their ids for a collision.
+  const imageIds = input.operations.flatMap(op => op.action === 'create' && op.object.kind === 'card' && op.object.type === 'image' ? [op.object.id] : [])
+  const all = imageIds.length === input.operations.length ? await recordsFor(db, imageIds) : await records(db)
   const changes = new Map<string, AgentChange>()
   for (const operation of input.operations) {
     const id = 'object' in operation ? operation.object.id : operation.id
@@ -206,8 +214,23 @@ async function validateChanges(db: D1Database, access: Access, credential: Crede
     const b = created.get(id)
     return b?.kind === 'board' ? !!b.parentId && scoped(b.parentId, seen) : access.canEdit(id) && inAgentScope(access, credential, id)
   }
-  const all = await records(db)
   const uploaded = await agentUploads(db, credential, user, changes)
+  const reused = new Set<string>()
+  for (const { before, after } of changes) {
+    const asset = after.kind === 'sticker' ? after.content.assetId : assetOf(after)
+    const previousAsset = before?.kind === 'sticker' ? before.content.assetId : before && assetOf(before)
+    if (asset && asset !== previousAsset && !ownUpload(after, uploaded)) reused.add(asset)
+  }
+  const visibleCards = new Set<string>(), visibleStickers = new Set<string>()
+  if (reused.size) {
+    const { results } = await db.prepare(`SELECT DISTINCT o.kind,o.board_id,wanted.value AS asset
+      FROM json_each(?1) AS wanted CROSS JOIN objects AS o ON json_extract(o.data,'$.content.assetId')=wanted.value
+      WHERE o.kind IN ('card','sticker') AND (o.owner_id IS NULL OR o.owner_id=?2)`).bind(JSON.stringify([...reused]), user.id)
+      .all<{ kind: string; board_id: string; asset: string }>()
+    for (const row of results) if (access.canRead(row.board_id) && inAgentScope(access, credential, row.board_id)) {
+      (row.kind === 'sticker' ? visibleStickers : visibleCards).add(row.asset)
+    }
+  }
   const patches = changes.map((change) => {
     const after = change.after
     if (!scoped(onBoard(after)) || (change.before && !scoped(onBoard(change.before)))) error('Board is outside the connection’s editable scope')
@@ -218,13 +241,13 @@ async function validateChanges(db: D1Database, access: Access, credential: Crede
     const assetId = assetOf(after)
     if (assetId) {
       const existingId = before ? assetOf(before) : undefined
-      if (assetId !== existingId && !ownUpload(after, uploaded) && ![...all.values()].some((r) => assetOf(r.object) === assetId && readable(access, credential, user.id, r))) error('Use an asset already visible within this connection’s boards, or one this connection uploaded')
+      if (assetId !== existingId && !ownUpload(after, uploaded) && !visibleCards.has(assetId)) error('Use an asset already visible within this connection’s boards, or one this connection uploaded')
     }
     // A sticker can only reuse sticker artwork already visible within the connection's boards.
     if (after.kind === 'sticker') {
       const assetId = after.content.assetId
       const existingId = before?.kind === 'sticker' ? before.content?.assetId : null
-      if (assetId !== existingId && ![...all.values()].some((r) => r.object.kind === 'sticker' && r.object.content?.assetId === assetId && readable(access, credential, user.id, r))) error('Use a sticker already visible within this connection’s boards')
+      if (assetId !== existingId && !visibleStickers.has(assetId)) error('Use a sticker already visible within this connection’s boards')
     }
     // Protect server-stamped identity while allowing an unchanged foreign
     // comment to follow its card between boards.
@@ -244,6 +267,9 @@ async function validateChanges(db: D1Database, access: Access, credential: Crede
   })
   const denied = await deniedChanges(db, access, user.id, patches)
   if (denied.length) error('A related board, card, comment or asset is no longer editable')
+  // A new free image has no locked parent and removes no area. The atomic
+  // create guard handles a concurrent object taking its id before approval.
+  if (changes.every(({ before, after }) => !before && after.kind === 'card' && after.type === 'image' && !after.columnId && !after.areaId)) return new Map<string, number>()
   const positions = await checkPositionLocks(db, patches)
   if (positions.lockedIds.length || positions.lockedCreateIds.length) error('Unlock the affected area or card layout before applying this proposal')
   const areas = await checkAreaRemovals(db, patches)
@@ -308,20 +334,79 @@ machine.use('*', async (c, next) => {
   await c.env.DB.prepare('UPDATE agent_credentials SET last_used_at=?1 WHERE id=?2').bind(Date.now(), r.id).run()
   await next()
 })
+const activeRow = "COALESCE(json_extract(data,'$.purged'),0)=0 AND COALESCE(json_extract(data,'$.deletedAt'),0)=0"
+
 machine.get('/boards', async (c) => {
-  const a = await loadAccess(c.env.DB, c.get('user')), all = await records(c.env.DB)
+  const user = c.get('user'), credential = c.get('agent')
+  const a = await loadAccess(c.env.DB, user)
+  const roots = new Set<string>(JSON.parse(credential.board_ids))
+  const ids = [...a.boards.keys()].filter(id => a.canRead(id) && withinRoots(a, roots, id))
+  const { results } = await c.env.DB.prepare(`SELECT o.data,o.seq FROM json_each(?1) AS scope CROSS JOIN objects AS o ON o.id=scope.value
+    WHERE o.kind='board' AND ${activeRow} AND (o.owner_id IS NULL OR o.owner_id=?2)`).bind(JSON.stringify(ids), user.id).all<Row>()
   const query = (c.req.query('query') ?? '').toLowerCase().slice(0, 200)
-  return c.json({ boards: [...all.values()].filter((r) => r.object.kind === 'board' && active(r.object) && readable(a, c.get('agent'), c.get('user').id, r) && r.object.title.toLowerCase().includes(query)).map((r) => ({ object: withoutLabels(r.object), revision: r.revision, url: `${new URL(c.req.url).origin}/#/b/${r.object.id}` })) })
+  const boards = results.map(row => ({ object: JSON.parse(row.data) as Extract<AgentObject, { kind: 'board' }>, revision: row.seq }))
+  return c.json({ boards: boards.filter(b => b.object.title.toLowerCase().includes(query)).map(b => ({
+    object: withoutLabels(b.object), revision: b.revision, url: `${new URL(c.req.url).origin}/#/b/${b.object.id}`,
+  })) })
 })
 machine.get('/boards/:id', async (c) => {
-  const a = await loadAccess(c.env.DB, c.get('user')), all = await records(c.env.DB), id = c.req.param('id')
-  const board = all.get(id)
-  if (!board || board.object.kind !== 'board' || !readable(a, c.get('agent'), c.get('user').id, board)) return c.json({ error: 'Board unavailable' }, 404)
+  const user = c.get('user'), credential = c.get('agent'), id = c.req.param('id')
+  const a = await loadAccess(c.env.DB, user)
+  if (!a.canRead(id) || !inAgentScope(a, credential, id)) return c.json({ error: 'Board unavailable' }, 404)
+  const board = await c.env.DB.prepare("SELECT data,seq FROM objects WHERE id=?1 AND kind='board' AND (owner_id IS NULL OR owner_id=?2)").bind(id, user.id).first<Row>()
+  if (!board) return c.json({ error: 'Board unavailable' }, 404)
+  const header = { object: withoutLabels(JSON.parse(board.data)), revision: board.seq }
+  if (c.req.query('metadata') === '1') return c.json({ board: header, objects: [], nextCursor: null })
   const after = c.req.query('after') ?? ''
-  const items = [...all.values()].filter((r) => onBoard(r.object) === id && readable(a, c.get('agent'), c.get('user').id, r) && active(r.object) && r.object.id > after).sort((l, r) => l.object.id < r.object.id ? -1 : l.object.id > r.object.id ? 1 : 0)
-  const page = items.slice(0, 200)
-  return c.json({ board: { object: withoutLabels(board.object), revision: board.revision }, objects: page.map((r) => ({ object: withoutLabels(r.object), revision: r.revision })), nextCursor: items.length > page.length ? page.at(-1)!.object.id : null })
+  // Include the board itself in the same ordered stream as its contents for existing callers.
+  const { results } = await c.env.DB.prepare(`SELECT id,data,seq FROM objects
+    WHERE board_id=?1 AND kind!='board' AND id>?2 AND (owner_id IS NULL OR owner_id=?3) AND ${activeRow}
+    UNION ALL SELECT id,data,seq FROM objects WHERE id=?1 AND kind='board' AND id>?2
+    AND (owner_id IS NULL OR owner_id=?3) AND ${activeRow} ORDER BY id LIMIT 201`).bind(id, after, user.id).all<Row>()
+  const page = results.slice(0, 200)
+  return c.json({ board: header, objects: page.map(r => ({ object: withoutLabels(JSON.parse(r.data)), revision: r.seq })), nextCursor: results.length > page.length ? page.at(-1)!.id : null })
 })
+
+/** Keep the requested image grid relative until after the idempotency lookup. */
+async function placeImageGrid(db: D1Database, input: AgentProposalInput, boardId: string, access: Access, credential: Credential, user: User): Promise<AgentProposalInput> {
+  if (!access.canEdit(boardId) || !inAgentScope(access, credential, boardId)) error('Board is outside the connection’s editable scope')
+  const origin = await db.prepare(`SELECT COALESCE(MIN(json_extract(data,'$.x')),0) AS x,
+    COALESCE(MAX(json_extract(data,'$.y') + COALESCE(json_extract(data,'$.h'),0)) + 80,0) AS y
+    FROM objects WHERE board_id=?1 AND kind='card' AND ${activeRow} AND (owner_id IS NULL OR owner_id=?2)
+    AND json_extract(data,'$.columnId') IS NULL AND json_extract(data,'$.areaId') IS NULL
+    AND json_type(data,'$.x') IN ('integer','real') AND json_type(data,'$.y') IN ('integer','real')`).bind(boardId, user.id).first<{ x: number; y: number }>()
+  const operations = input.operations.map(op => {
+    if (op.action !== 'create' || op.object.kind !== 'card' || op.object.type !== 'image' || op.object.boardId !== boardId || op.object.columnId || op.object.areaId) throw new Error('Automatic placement requires new, free image cards on the same board')
+    return { ...op, object: { ...op.object, x: op.object.x + (origin?.x ?? 0), y: op.object.y + (origin?.y ?? 0) } }
+  })
+  const positioned = agentProposalSchema.safeParse({ idempotencyKey: input.idempotencyKey, label: input.label, operations })
+  if (!positioned.success) throw new Error(schemaError(positioned))
+  return positioned.data
+}
+
+/** Previous connectors sent only absolute coordinates. Reconstruct their exact
+ * request, including every image, caption and offset, to recognize a retry after
+ * an upgrade. This only returns an existing proposal, never applies or changes it. */
+async function matchesLegacyImageGrid(db: D1Database, input: z.infer<typeof stagedProposalSchema>, prior: PriorRequest) {
+  const board = input.placeImagesBelowBoard
+  if (board === undefined) return false
+  const images = input.operations.flatMap(op => op.action === 'create' && op.object.kind === 'card' && op.object.type === 'image' &&
+    /^agent-img-[a-f0-9]{24}$/.test(op.object.id) && op.object.createdAt === 0 && !op.object.columnId && !op.object.areaId ? [op.object] : [])
+  const first = images[0]
+  if (!first || images.length !== input.operations.length || images.some(image => image.boardId !== first.boardId)) return false
+  let operations = input.operations
+  if (board !== false) {
+    if (board !== first.boardId || first.x !== 0 || first.y !== 0) return false
+    const anchor = await db.prepare(`SELECT json_extract(changes,'$[0].after.id') AS id,
+      json_extract(changes,'$[0].after.x') AS x,json_extract(changes,'$[0].after.y') AS y
+      FROM agent_proposals WHERE id=?1`).bind(prior.id).first<{ id: string; x: number; y: number }>()
+    if (anchor?.id !== first.id || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return false
+    operations = images.map(image => ({ action: 'create', object: { ...image, x: anchor.x + image.x, y: anchor.y + image.y } }))
+  }
+  const legacy = { idempotencyKey: input.idempotencyKey, label: input.label, operations }
+  return await sha256Hex(JSON.stringify(legacy)) === prior.request_hash
+}
+
 machine.post('/proposals', async (c) => {
   if (c.get('agent').mode !== 'propose') return c.json({ error: 'This connection is read-only' }, 403)
   if (Number(c.req.header('content-length') ?? 0) > 512_000) return c.json({ error: 'Proposal too large' }, 413)
@@ -329,20 +414,31 @@ machine.post('/proposals', async (c) => {
   if (raw.length > 512_000) return c.json({ error: 'Proposal too large' }, 413)
   let body: unknown
   try { body = JSON.parse(raw || 'null') } catch { return c.json({ error: 'Invalid JSON proposal' }, 400) }
-  const parsed = agentProposalSchema.safeParse(body)
+  const parsed = stagedProposalSchema.safeParse(body)
   if (!parsed.success) return c.json({ error: schemaError(parsed) }, 400)
   const hash = await sha256Hex(JSON.stringify(parsed.data))
-  const prior = await c.env.DB.prepare('SELECT id,status,request_hash FROM agent_proposals WHERE credential_id=?1 AND request_key=?2').bind(c.get('agent').id, parsed.data.idempotencyKey).first<{ id: string; status: string; request_hash: string }>()
-  if (prior) return prior.request_hash === hash ? c.json({ id: prior.id, status: prior.status, reviewInApp: true }) : c.json({ error: 'Idempotency key already used for another proposal' }, 409)
+  const findPrior = () => c.env.DB.prepare('SELECT id,status,request_hash FROM agent_proposals WHERE credential_id=?1 AND request_key=?2')
+    .bind(c.get('agent').id, parsed.data.idempotencyKey).first<PriorRequest>()
+  const retryResponse = async (prior: PriorRequest) => {
+    if (prior.request_hash === hash || await matchesLegacyImageGrid(c.env.DB, parsed.data, prior)) {
+      return c.json({ id: prior.id, status: prior.status, reviewInApp: true })
+    }
+    return c.json({ error: 'Idempotency key already used for another proposal' }, 409)
+  }
+  const prior = await findPrior()
+  if (prior) return retryResponse(prior)
   try {
     const a = await loadAccess(c.env.DB, c.get('user'))
-    const changes = await prepareAgentChanges(c.env.DB, a, c.get('agent'), c.get('user'), parsed.data)
+    const input = parsed.data.placeImagesBelowBoard
+      ? await placeImageGrid(c.env.DB, parsed.data, parsed.data.placeImagesBelowBoard, a, c.get('agent'), c.get('user'))
+      : parsed.data
+    const changes = await prepareAgentChanges(c.env.DB, a, c.get('agent'), c.get('user'), input)
     const id = crypto.randomUUID()
     try {
       await c.env.DB.prepare('INSERT INTO agent_proposals(id,credential_id,user_id,request_key,request_hash,label,changes,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)').bind(id, c.get('agent').id, c.get('user').id, parsed.data.idempotencyKey, hash, parsed.data.label, JSON.stringify(changes), Date.now()).run()
     } catch (e) {
-      const duplicate = await c.env.DB.prepare('SELECT id,status,request_hash FROM agent_proposals WHERE credential_id=?1 AND request_key=?2').bind(c.get('agent').id, parsed.data.idempotencyKey).first<{ id: string; status: string; request_hash: string }>()
-      if (duplicate?.request_hash === hash) return c.json({ id: duplicate.id, status: duplicate.status, reviewInApp: true })
+      const duplicate = await findPrior()
+      if (duplicate) return retryResponse(duplicate)
       throw e
     }
     return c.json({ id, status: 'pending', reviewInApp: true, changedObjects: changes.length }, 201)

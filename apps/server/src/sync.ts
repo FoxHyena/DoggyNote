@@ -4,6 +4,7 @@ import { stickerObjectSchema, strokeObjectSchema, isReservedId } from '@doggynot
 import type { AppEnv } from './env.ts'
 import { accessGuard, bumpAccess, loadAccess, newBoardAccess, type Access } from './access.ts'
 import { prepareNote } from './notes.ts'
+import { createInInbox } from './capture.ts'
 import { checkPositionLocks, dropLockedLayout, positionWriteGuards } from './position.ts'
 import { checkAreaRemovals } from './areas.ts'
 import { notifyRooms } from './realtime.ts'
@@ -285,6 +286,10 @@ async function pushSync(c: Context<AppEnv>) {
   }
   return c.json({ ok: true, count: parsed.length, ...(positions.lockedIds.length ? { lockedIds: positions.lockedIds } : {}), ...detached })
 }
+sync.post('/inbox/capture', async c => {
+  const changes = parseChanges(await c.req.json().catch(() => null))
+  return typeof changes === 'string' ? c.json({ error: changes }, 400) : createInInbox(c, changes)
+})
 sync.post('/sync', pushSync)
 sync.post('/notes/:noteId/sync', pushSync)
 
@@ -326,8 +331,18 @@ sync.get('/sync', async (c) => {
     if (!reset) objects.push({ id: r.id, hidden: true })
   }
   const cursor = results.length ? results[results.length - 1].seq : since
-  const epoch = (await c.env.DB.prepare("SELECT value FROM meta WHERE key = 'epoch'").first<{ value: string }>())?.value ?? ''
-  return c.json({ objects, profiles: await readableCommentProfiles(c.env.DB, a, c.get('user').id), cursor, more: results.length === PULL_LIMIT, epoch, accessRevision: a.revision, reset })
+  const meta = await c.env.DB.prepare(`SELECT value AS epoch,
+    (SELECT value FROM counters WHERE name='profile_revision') AS profile_revision FROM meta WHERE key='epoch'`).first<{ epoch: string; profile_revision: number }>()
+  const epoch = meta?.epoch ?? ''
+  const more = results.length === PULL_LIMIT
+  const knownProfileRevision = c.req.query('profileRevision')
+  const userId = c.get('user').id
+  const profileRevision = JSON.stringify([epoch, userId, a.revision, meta?.profile_revision])
+  const includeProfiles = knownProfileRevision === undefined || (!reset && !more && knownProfileRevision !== profileRevision)
+  return c.json({
+    objects, cursor, more, epoch, accessRevision: a.revision, reset,
+    ...(includeProfiles && { profiles: await readableCommentProfiles(c.env.DB, a, userId), ...(knownProfileRevision !== undefined && { profileRevision }) }),
+  })
 })
 
 /** Shared by sync and agent proposals; checks the entire prospective batch. */

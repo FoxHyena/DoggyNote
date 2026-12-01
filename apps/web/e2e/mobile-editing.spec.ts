@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { at, camera, cardByText, freshBoard, waitForSync } from './helpers.ts'
+import { MOD, at, camera, cardByText, freshBoard, waitForSync } from './helpers.ts'
 import { closeKeyboard, fakeKeyboard, note, pinch, seedCards, setCamera, tap, tapEmpty, tapOn, touchAddNote, touchDrag } from './touch.ts'
 
 // Editing on a phone: two taps to type, the card glides to a readable size,
@@ -295,4 +295,40 @@ test('the edit dock nests and un-nests list items (phones have no Tab key)', asy
   await expect(editor.locator('.cm-md-li[style*="--li-depth: 2"]')).toHaveText('◦treats')
   await page.getByTestId('dock-fmt-outdent').tap()
   await expect(editor.locator('.cm-md-li[style*="--li-depth: 2"]')).toHaveCount(0)
+})
+
+test('a hardware keyboard can activate the phone formatting dock', async ({ page }) => {
+  await page.getByTestId('dock-add').tap()
+  await page.getByTestId('add-note').tap()
+  const editor = page.getByTestId('note-editor')
+  await expect(editor).toBeFocused()
+  await page.keyboard.type('Walk the dog')
+  await editor.press(`${MOD}+a`)
+  await editor.press('Alt+F10')
+  const bullets = page.getByTestId('edit-dock').getByRole('button', { name: 'Bulleted list' })
+  await expect(bullets).toBeFocused()
+  await bullets.press('Enter')
+  await expect(editor).toBeFocused()
+  await editor.press('Escape')
+  await expect(cardByText(page, 'Walk the dog').locator('li')).toHaveText('Walk the dog')
+})
+
+test('a cancelled tap or a swipe over a format button preserves the note', async ({ page }) => {
+  await page.getByTestId('dock-add').tap()
+  await page.getByTestId('add-note').tap()
+  const editor = page.getByTestId('note-editor')
+  await expect(editor).toBeFocused()
+  await page.keyboard.type('Leave this line alone')
+  const bullets = page.getByTestId('dock-fmt-bullets')
+  const box = (await bullets.boundingBox())!
+  const point = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0 }
+  await bullets.dispatchEvent('pointerdown', point)
+  await bullets.dispatchEvent('pointercancel', point)
+  await expect(editor.locator('.cm-line')).toHaveText('Leave this line alone')
+  await bullets.dispatchEvent('pointerdown', point)
+  await bullets.dispatchEvent('pointermove', { ...point, clientX: point.clientX + 40 })
+  await bullets.dispatchEvent('pointerup', point)
+  await expect(editor.locator('.cm-line')).toHaveText('Leave this line alone')
+  await editor.press('Escape')
+  await expect(cardByText(page, 'Leave this line alone').locator('li')).toHaveCount(0)
 })

@@ -36,7 +36,7 @@ async function stranger(browser: Browser, url: string): Promise<Page> {
   return p
 }
 
-test('a share link opens logged-out, read-only, with inner boards reachable', async ({ page, browser }) => {
+test('a share link opens logged-out, read-only, with inner boards reachable', async ({ page, browser, browserName }) => {
   const title = await freshBoard(page)
   await addNote(page, 'public bone', 0.4, 0.4)
   await page.getByTestId('tool-board').click()
@@ -68,7 +68,11 @@ test('a share link opens logged-out, read-only, with inner boards reachable', as
   await v.keyboard.press('Backspace')
   await expect(cardByText(v, 'public bone')).toBeVisible()
   // Inner board is part of the link.
-  await cardByText(v, 'Inner sanctum').locator('.board-tile').click()
+  const innerLink = v.getByRole('link', { name: 'Inner sanctum', exact: true })
+  await v.getByTestId('canvas').focus()
+  await v.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+  await expect(innerLink).toBeFocused()
+  await v.keyboard.press('Enter')
   await expect(v.getByTestId('board-name')).toHaveText('Inner sanctum')
   await expect(cardByText(v, 'secret-ish treat')).toBeVisible()
   // Breadcrumbs stop at the shared root (no peeking at the Doghouse).
@@ -100,6 +104,19 @@ test('a "this board only" link does not open inner boards', async ({ page, brows
   await expect(v.getByText("This board isn't part of the link.")).toBeVisible()
 })
 
+test('an open viewer drops a removed note on refresh', async ({ page, browser }) => {
+  await freshBoard(page)
+  const card = await addNote(page, 'Temporary packing list')
+  await waitForSync(page)
+  const viewer = await stranger(browser, await createShare(page))
+  const displayed = cardByText(viewer, 'Temporary packing list')
+  await expect(displayed).toBeVisible()
+  const id = await card.getAttribute('data-card-id')
+  expect((await postSync(page.request, { data: { changes: [{ id, patch: { deletedAt: Date.now() } }] } })).ok()).toBe(true)
+  await viewer.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(displayed).toHaveCount(0)
+})
+
 test('turning a link off makes it 404 immediately', async ({ page, browser }) => {
   await freshBoard(page)
   await addNote(page, 'temporary')
@@ -109,8 +126,9 @@ test('turning a link off makes it 404 immediately', async ({ page, browser }) =>
 
   await page.getByTestId('share-panel').getByTestId('revoke-share').click()
   await expect(page.getByTestId('share-link')).toHaveCount(0)
-  await v.reload()
+  await v.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(v.getByTestId('share-gone')).toContainText('gone walkies')
+  await expect(cardByText(v, 'temporary')).toHaveCount(0)
   const token = url.split('/s/')[1]
   expect((await v.request.get(`/api/share/${token}`)).status()).toBe(404)
 })

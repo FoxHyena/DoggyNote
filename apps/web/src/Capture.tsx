@@ -1,11 +1,12 @@
 import './ui/canvas-entry.css'
-import { Match, Switch, createSignal, onMount } from 'solid-js'
-import { DEFAULT_SIZE, smartUrl, newId, safeHref, type Board, type Card } from '@doggynote/core'
+import { Match, Switch, createSignal, onCleanup, onMount } from 'solid-js'
+import { DEFAULT_SIZE, smartUrl, newId, safeHref, type Card } from '@doggynote/core'
 import { BoardIconSvg } from './ui/icons.tsx'
 import { COPY } from '@doggynote/theme'
+import { PUSH_CHUNK } from './state/pushBudget.ts'
 import { api } from './state/api.ts'
 import { checkSession, user } from './state/session.ts'
-import { SIZES, importImage, localBlob, markUploaded, type AssetSize } from './state/assets.ts'
+import { processImage } from '@doggynote/browser-images'
 import { isTauri } from './state/platform.ts'
 import { createTheme } from './theme.ts'
 import { IMAGE_TYPES } from './canvas/paste.ts'
@@ -52,82 +53,134 @@ export function Capture() {
   const [state, setState] = createSignal<'checking' | 'anon' | 'ready' | 'saving' | 'saved' | 'error'>('checking')
   const [message, setMessage] = createSignal('')
   const [text, setText] = createSignal('')
+  type Photo = { file: File; assetId: string; prepared?: Awaited<ReturnType<typeof processImage>>; card?: Card; uploaded: number }
+  const [photos, setPhotos] = createSignal<Photo[]>([])
+  let owner: string | undefined
+  let textAttempt: { text: string; card: Card } | undefined
   let input!: HTMLTextAreaElement
+  let hideTimer: ReturnType<typeof setTimeout> | undefined
 
-  // The window lives as long as the app, so you may sign in after it first
-  // loaded: check again each time it's shown.
   async function refresh() {
-    if (state() === 'anon' || state() === 'checking') setState((await checkSession()) === 'anon' ? 'anon' : 'ready')
+    const session = await checkSession()
+    const next = session === 'anon' ? undefined : user()?.id
+    if (owner !== next) {
+      clearTimeout(hideTimer)
+      textAttempt = undefined
+      setPhotos([]); setText(''); setMessage('')
+      owner = next
+      setState(next ? 'ready' : 'anon')
+    } else if (!next) setState('anon')
     queueMicrotask(() => input?.focus())
   }
 
   onMount(() => {
     void refresh()
-    window.addEventListener('focus', () => void refresh())
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state() !== 'ready') void hideWindow()
+    const focus = () => void refresh()
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); void hideWindow() }
+    }
+    window.addEventListener('focus', focus)
+    window.addEventListener('keydown', escape)
+    onCleanup(() => {
+      clearTimeout(hideTimer)
+      window.removeEventListener('focus', focus)
+      window.removeEventListener('keydown', escape)
     })
   })
 
-  async function save(cards: Card[]) {
-    const u = user()
-    if (!u) return
-    const toybox = `toybox:${u.id}`
-    const board: Board = { id: toybox, kind: 'board', parentId: null, title: COPY.unsorted, icon: 'ball', color: 'gold', createdAt: Date.now() }
+  async function send(cards: Card[], expectedOwner: string) {
+    if (owner !== expectedOwner) throw new Error('Sign in again before saving.')
+    const changes = cards.map(c => ({ id: c.id, patch: c }))
+    for (let offset = 0; offset < changes.length; offset += PUSH_CHUNK) {
+      if (owner !== expectedOwner) throw new Error('Sign in again before saving.')
+      await api('/api/inbox/capture', {
+        account: expectedOwner, method: 'POST', signal: AbortSignal.timeout(30_000),
+        json: { changes: changes.slice(offset, offset + PUSH_CHUNK) },
+      })
+    }
+    void notifyMain().catch(() => {}) // The main window also polls.
+  }
+
+  function saved() {
+    setState('saved')
+    clearTimeout(hideTimer)
+    hideTimer = setTimeout(() => {
+      if (state() !== 'saved') return
+      setState('ready')
+      if (!text() && !photos().length) void hideWindow()
+    }, 700)
+  }
+
+  async function saveText() {
+    const t = text().trim()
+    const account = owner
+    if (!t || !account || state() === 'saving') return
+    // A lost response can leave the submitted card already in the Inbox.
+    if (textAttempt?.text !== t) {
+      const href = safeHref(t)
+      const isUrl = !!href && !/\s/.test(t)
+      const inbox = `toybox:${account}`
+      const smart = isUrl ? smartUrl(href) : null
+      const card = smart ? baseCard(smart.type, inbox, smart.content)
+        : isUrl ? baseCard('link', inbox, { url: href, status: 'pending' })
+        : baseCard('note', inbox, { md: t })
+      textAttempt = { text: t, card }
+    }
+    const attempt = textAttempt
     setState('saving')
     try {
-      await api('/api/sync', {
-        method: 'POST',
-        json: { changes: [{ id: toybox, patch: board }, ...cards.map((c) => ({ id: c.id, patch: c }))] },
-      })
-      await notifyMain()
+      await send([attempt.card], account)
+      if (textAttempt !== attempt) return
+      textAttempt = undefined
       setText('')
-      setState('saved')
-      setTimeout(() => {
-        setState('ready')
-        void hideWindow()
-      }, 700)
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not save')
+      saved()
+    } catch (error) {
+      if (textAttempt !== attempt) return
+      setMessage(error instanceof Error ? error.message : 'Could not save. Try again.')
       setState('error')
     }
   }
 
-  function saveText() {
-    const t = text().trim()
-    const u = user()
-    if (!t || !u) return
-    const href = safeHref(t)
-    const isUrl = !!href && !/\s/.test(t)
-    const inbox = `toybox:${u.id}`
-    const smart = isUrl ? smartUrl(href) : null
-    // Movie and link cards fill in their details when the Inbox first shows them.
-    const card = smart ? baseCard(smart.type, inbox, smart.content)
-      : isUrl ? baseCard('link', inbox, { url: href, status: 'pending' })
-      : baseCard('note', inbox, { md: t })
-    void save([card])
+  async function savePhotos() {
+    const batch = photos(), account = owner
+    if (!batch.length || !account || state() === 'saving') return
+    setState('saving')
+    let current = ''
+    try {
+      const cards: Card[] = []
+      for (const photo of batch) {
+        if (photo.card) { cards.push(photo.card); continue }
+        current = photo.file.name || 'Pasted image'
+        const img = photo.prepared ??= await processImage(photo.file)
+        while (photo.uploaded < img.renditions.length) {
+          if (owner !== account) return
+          const { size, blob } = img.renditions[photo.uploaded]!
+          await api(`/api/assets/${photo.assetId}/${size}`, { account, method: 'PUT', signal: AbortSignal.timeout(30_000), body: blob, headers: { 'content-type': blob.type } })
+          photo.uploaded++
+        }
+        const w = Math.min(DEFAULT_SIZE.image.w, img.width)
+        cards.push(photo.card = baseCard('image', `toybox:${account}`, { assetId: photo.assetId, width: img.width, height: img.height, sizes: img.renditions.map(r => r.size) }, { w, h: Math.round(w * img.height / img.width) }))
+        photo.prepared = undefined
+      }
+      current = ''
+      await send(cards, account)
+      if (owner !== account) return
+      setPhotos([])
+      saved()
+    } catch (error) {
+      if (owner !== account) return
+      setMessage(`Could not save ${current || 'the images'}. ${error instanceof Error ? error.message : 'Try again.'}`)
+      setState('error')
+    }
   }
 
-  async function onPaste(e: ClipboardEvent) {
-    const u = user()
-    const images = [...(e.clipboardData?.files ?? [])].filter((f) => IMAGE_TYPES.test(f.type))
-    if (!images.length || !u) return
+  function onPaste(e: ClipboardEvent) {
+    const images = [...(e.clipboardData?.files ?? [])].filter(f => IMAGE_TYPES.test(f.type))
+    if (!images.length || !owner) return
     e.preventDefault()
-    setState('saving')
-    const cards: Card[] = []
-    for (const f of images) {
-      const img = await importImage(f)
-      for (const size of Object.keys(SIZES) as AssetSize[]) {
-        const blob = await localBlob(img.assetId, size)
-        if (blob) await api(`/api/assets/${img.assetId}/${size}`, { method: 'PUT', body: blob, headers: { 'content-type': blob.type } })
-      }
-      await markUploaded(img.assetId)
-      const w = Math.min(DEFAULT_SIZE.image.w, img.width)
-      cards.push(
-        baseCard('image', `toybox:${u.id}`, { assetId: img.assetId, width: img.width, height: img.height, sizes: img.sizes }, { w, h: Math.round((w * img.height) / img.width) }),
-      )
-    }
-    await save(cards)
+    if (state() === 'saving') return
+    setPhotos(previous => [...previous, ...images.map(file => ({ file, assetId: newId(), uploaded: 0 }))])
+    void savePhotos()
   }
 
   return (
@@ -148,23 +201,21 @@ export function Capture() {
             placeholder={`Drop it in your ${COPY.unsorted}: a thought, a link, or paste an image`}
             value={text()}
             disabled={state() === 'saving'}
-            onInput={(e) => setText(e.currentTarget.value)}
+            onInput={(e) => { setText(e.currentTarget.value); if (state() === 'saved') setState('ready') }}
             onPaste={(e) => void onPaste(e)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
                 saveText()
-              } else if (e.key === 'Escape') {
-                setText('')
-                void hideWindow()
               }
             }}
           />
           <div class="capture-foot">
-            <div class="capture-status" data-testid="capture-status" data-state={state()}>
+            <div aria-live="polite" class="capture-status" data-testid="capture-status" data-state={state()}>
               {state() === 'saved' ? <><BoardIconSvg icon="paw" size={16} /> Saved to your {COPY.unsorted}</> : state() === 'error' ? message() : isTauri ? 'Enter to save · Esc to close' : 'Enter to save'}
             </div>
             {!isTauri && state() === 'saved' && <a class="bar-btn" data-testid="capture-open" href="/">Open {COPY.appName}</a>}
+            {photos().length > 0 && state() !== 'saving' && <button class="bar-btn" onClick={() => void savePhotos()}>Retry images</button>}
             <button class="primary-btn" data-testid="capture-save" disabled={!text().trim() || state() === 'saving'} onClick={saveText}>Save</button>
           </div>
         </Match>

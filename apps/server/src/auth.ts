@@ -37,6 +37,11 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!tokenFrom(c)) return c.json({ error: 'Not signed in' }, 401)
   const s = await sessionUser(c)
   if (!s) return c.json({ error: 'Session expired' }, 401)
+  const expected = c.req.header('x-doggynote-account')
+  if (expected !== undefined && expected !== s.user.id) {
+    c.header('cache-control', 'no-store')
+    return c.json({ error: 'The signed-in account changed. Reopen this account to continue.', reason: 'account_changed' }, 401)
+  }
   c.set('user', s.user)
   c.set('sessionHash', s.hash)
   await next()
@@ -103,10 +108,17 @@ auth.post('/login', async (c) => {
   return establishSession(c, toUser(row), body.bearer === true)
 })
 
-auth.post('/logout', async (c) => {
+// Legacy logout also clears an expired cookie. An account-bound editor must
+// first verify whose session it is about to revoke.
+auth.post('/logout', async (c, next) => {
+  if (c.req.header('x-doggynote-account') !== undefined) return requireUser(c, next)
+  await next()
+}, async (c) => {
   const token = tokenFrom(c)
   if (token) await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?1').bind(await sha256Hex(token)).run()
-  deleteCookie(c, SESSION_COOKIE, { path: '/' })
+  // A delayed expiry response must not clear a newer login in another tab.
+  // Revoking the matched session makes its existing cookie unusable.
+  if (c.req.header('x-doggynote-account') === undefined) deleteCookie(c, SESSION_COOKIE, { path: '/' })
   return c.json({ ok: true })
 })
 

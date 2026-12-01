@@ -53,7 +53,8 @@ async function fixture() {
   type Pulled = { id: string; syncId?: string | null; content?: { md?: string }; noteState?: string; hidden?: boolean }
   const pull = async (user = 'rex') => ((await (await request('/sync?since=0', undefined, user)).json()) as { objects: Pulled[] }).objects
   const find = async (id: string, user = 'rex') => (await pull(user)).find((o) => o.id === id)
-  return { push, pushAs, pull, find, sql }
+  const capture = (user: string, ...cards: Record<string, unknown>[]) => request('/inbox/capture', { changes: cards.map(patch => ({ id: patch.id, patch })) }, user)
+  return { push, pushAs, pull, find, sql, capture }
 }
 
 const card = (id: string, boardId: string, extra: Record<string, unknown> = {}) => ({ id, kind: 'card', type: 'note', boardId, x: 0, y: 0, w: 240, h: 80, z: 1, color: 'none', createdAt: 1, ...extra })
@@ -157,4 +158,64 @@ it("a copy whose editor can't edit every copy stops syncing and keeps the edit",
   // rex's own edits no longer reach fido's copy either.
   await edit(f, 'a', 'Walk at 8')
   expect((await f.find('f1', 'fido'))?.content?.md).toBe('Walk at 6, fido says 7')
+})
+
+const captureNote = (md: string) => ({
+  ...card(crypto.randomUUID(), 'toybox:rex'), z: 1, columnId: null, order: 0, content: { md },
+})
+
+it('acknowledges Inbox creations after edits, moves and deletion without touching their state or colliding with ordinary sync', async () => {
+  const f = await fixture()
+  const note = captureNote('First thought')
+  const seq = () => f.sql.prepare("SELECT value FROM counters WHERE name='seq'").get()?.value
+  try {
+    expect((await f.capture('rex', note)).status).toBe(200)
+    expect((await f.push(note)).status).toBe(403) // Ordinary note modifications still require Yjs.
+    expect((await edit(f, note.id, 'Later draft')).status).toBe(200)
+    expect((await f.push({ id: note.id, boardId: 'shared' })).status).toBe(200)
+    const afterMove = seq()
+    expect((await f.capture('rex', note)).status).toBe(200)
+    expect(seq()).toBe(afterMove)
+    expect(await f.find(note.id)).toMatchObject({ boardId: 'shared', content: { md: 'Later draft' } })
+    expect((await f.push({ id: note.id, deletedAt: 10 })).status).toBe(200)
+    const buried = seq()
+    expect((await f.capture('rex', note)).status).toBe(200)
+    expect(seq()).toBe(buried)
+    expect(await f.find(note.id)).toMatchObject({ deletedAt: 10, content: { md: 'Later draft' } })
+
+    const next = captureNote('New capture')
+    expect((await f.capture('rex', next, { ...note, content: { md: 'Different request' } })).status).toBe(409)
+    expect(await f.find(next.id)).toBeUndefined()
+    expect((await f.capture('fido', note)).status).toBe(403)
+    expect((await f.capture('fido', { ...note, boardId: 'toybox:fido' })).status).toBe(409)
+    expect((await f.push(next)).status).toBe(200)
+    const beforeCollision = seq()
+    const another = captureNote('Part of the same attempt')
+    expect((await f.capture('rex', another, next)).status).toBe(409)
+    expect(seq()).toBe(beforeCollision)
+    expect(await f.find(another.id)).toBeUndefined()
+  } finally { f.sql.close() }
+})
+
+it('checks every image rendition and atomically creates just the new cards in a retried batch', async () => {
+  const f = await fixture()
+  const assetId = crypto.randomUUID(), sizes = ['thumb', 'small', 'medium', 'full']
+  const photo = { ...captureNote(''), type: 'image', content: { assetId, width: 6, height: 4, sizes } }
+  const text = captureNote('Another capture')
+  try {
+    f.sql.prepare("DELETE FROM objects WHERE id='toybox:rex'").run()
+    const rendition = f.sql.prepare("INSERT INTO assets(id,size,created_by,mime,bytes,created_at) VALUES(?,?,?,'image/png',10,1)")
+    for (const size of sizes) rendition.run(assetId, size, size === 'full' ? 'fido' : 'rex')
+    expect((await f.capture('rex', text, photo)).status).toBe(403)
+    expect(f.sql.prepare('SELECT COUNT(*) AS n FROM quick_captures').get()?.n).toBe(0)
+    expect(await f.find('toybox:rex')).toBeUndefined()
+    expect(await f.find(text.id)).toBeUndefined()
+    f.sql.prepare("UPDATE assets SET created_by='rex' WHERE id=? AND size='full'").run(assetId)
+    expect((await f.capture('rex', photo)).status).toBe(200)
+    expect((await f.push({ id: photo.id, content: { ...photo.content, caption: 'Added later' } })).status).toBe(200)
+    expect((await f.capture('rex', photo, text)).status).toBe(200)
+    expect(await f.find(photo.id)).toMatchObject({ content: { caption: 'Added later' } })
+    expect(await f.find(text.id)).toMatchObject({ content: { md: 'Another capture' } })
+    expect(f.sql.prepare('SELECT COUNT(*) AS n FROM quick_captures').get()?.n).toBe(2)
+  } finally { f.sql.close() }
 })

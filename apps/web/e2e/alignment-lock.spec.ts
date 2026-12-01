@@ -22,7 +22,7 @@ async function seed(page: Page, images = false) {
   expect(response.ok(), await response.text()).toBe(true)
   await page.reload()
   await expect(page.getByTestId('canvas')).toBeVisible()
-  await page.keyboard.press(`${MOD}+1`)
+  await page.getByTestId('canvas').press(`${MOD}+1`)
   for (const id of ids) await expect(card(page,id)).toBeVisible()
   await waitForSync(page)
   return ids
@@ -73,10 +73,10 @@ test('one Escape clears Select All from the restored board-control focus after c
 
 for (const zoom of ['64%','100%','125%']) test(`six alignments and exact single Undo at ${zoom}`, async ({ page }) => {
   const ids = await seed(page, true)
-  await page.keyboard.press(`${MOD}+0`)
+  await page.getByTestId('canvas').press(`${MOD}+0`)
   await expect(page.getByTestId('zoom')).toHaveText('100%')
-  if (zoom === '64%') { await page.keyboard.press(`${MOD}+-`); await expect(page.getByTestId('zoom')).toHaveText('80%'); await page.keyboard.press(`${MOD}+-`) }
-  if (zoom === '125%') await page.keyboard.press(`${MOD}+=`)
+  if (zoom === '64%') { await page.getByTestId('canvas').press(`${MOD}+-`); await expect(page.getByTestId('zoom')).toHaveText('80%'); await page.getByTestId('canvas').press(`${MOD}+-`) }
+  if (zoom === '125%') await page.getByTestId('canvas').press(`${MOD}+=`)
   await expect(page.getByTestId('zoom')).toHaveText(zoom)
   await selectAll(page)
     const before = await geometry(page,ids)
@@ -212,7 +212,7 @@ test('member locks stay item-scoped and bar alignment requires explicitly select
   const ids = await seed(page), boardId = boardOf(page), columnId = crypto.randomUUID()
   const response = await postSync(page.request,{data:{changes:[{id:columnId,patch:{id:columnId,kind:'card',type:'column',boardId,x:100,y:450,w:280,h:220,z:4,color:'none',content:{title:'Long research column title with a locked reference'},createdAt:Date.now()}},{id:ids[0],patch:{columnId,order:1,positionLocked:true}}]}})
   expect(response.ok(),await response.text()).toBe(true)
-  await page.reload(); await expect(page.getByTestId('canvas')).toBeVisible(); await page.keyboard.press(`${MOD}+1`)
+  await page.reload(); await expect(page.getByTestId('canvas')).toBeVisible(); await page.getByTestId('canvas').press(`${MOD}+1`)
   await selectOnly(page,columnId)
   const before = (await geometry(page,[columnId]))[0]
   await dragBy(page,card(page,columnId).locator('.column-head'),60,50)

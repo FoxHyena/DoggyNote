@@ -7,6 +7,9 @@ export const API_BASE: string = (import.meta.env.VITE_API_BASE as string | undef
 /** The public guides. The desktop app opens them on the site, in the browser. */
 export const GUIDES_URL = `${API_BASE}/docs`
 
+let expectedAccount: string | null = null
+export const setExpectedAccount = (owner: string | null) => { expectedAccount = owner }
+
 let bearer: string | null = null
 export const setBearer = (t: string | null) => (bearer = t)
 export const hasBearer = () => !!bearer
@@ -32,18 +35,23 @@ export function statusMessage(status: number): string {
   return `Something went wrong (code ${status}). Try again.`
 }
 
-/** A checked request: throws ApiError with the server's message, else returns the response. */
-export async function apiRaw(path: string, init: RequestInit & { json?: unknown } = {}): Promise<Response> {
-  const headers = new Headers(init.headers)
+type ApiInit = RequestInit & { json?: unknown; account?: string | null }
+
+/** Pin authenticated requests to the originating account even if another tab
+ * replaces the shared cookie before this request reaches the Worker. */
+export async function apiRaw(path: string, init: ApiInit = {}): Promise<Response> {
+  const { json, account = expectedAccount, ...options } = init
+  const headers = new Headers(options.headers)
+  if (account) headers.set('x-doggynote-account', account)
   headers.set('x-doggynote-protocol', '4')
   if (bearer) headers.set('authorization', `Bearer ${bearer}`)
-  let body = init.body
-  if (init.json !== undefined) {
+  let body = options.body
+  if (json !== undefined) {
     headers.set('content-type', 'application/json')
-    body = JSON.stringify(init.json)
+    body = JSON.stringify(json)
   }
   const res = await fetch(API_BASE + path, {
-    ...init,
+    ...options,
     headers,
     body,
     // Cookies only same-origin (the browser app). The desktop app is cross-origin and uses a bearer token.
@@ -63,7 +71,7 @@ export async function apiRaw(path: string, init: RequestInit & { json?: unknown 
   return res
 }
 
-export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const res = await apiRaw(path, init)
   const type = res.headers.get('content-type') ?? ''
   return (type.includes('application/json') ? res.json() : res.text()) as Promise<T>

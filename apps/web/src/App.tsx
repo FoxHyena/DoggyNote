@@ -1,3 +1,4 @@
+import { enterBoard } from './state/keyboardNav.ts'
 import { ChatPanel } from './ui/ChatPanel.tsx'
 import { openChatFromLocation, startChatRuntime } from './state/chats.ts'
 import { StickerTray } from './ui/StickerTray.tsx'
@@ -20,9 +21,9 @@ import { ShareButton } from './ui/ShareDialog.tsx'
 import { BoardActions } from './ui/BoardActions.tsx'
 import { CanvasControls } from './ui/CanvasControls.tsx'
 import { installShortcuts } from './ui/shortcuts.ts'
-import { boardId, endEdit, openBoard } from './state/ui.ts'
+import { boardId, endEdit, openBoard, rememberedBoard } from './state/ui.ts'
 import { noteMarkdown, type Card, type Id, type Obj } from '@doggynote/core'
-import { checkSession } from './state/session.ts'
+import { openAccountStorage, checkSession, watchAccountChanges } from './state/session.ts'
 import { startSync } from './state/sync.ts'
 import { installLinkHandler } from './state/platform.ts'
 import { Viewer } from './Viewer.tsx'
@@ -76,7 +77,7 @@ export default function Root() {
   return <EditorApp />
 }
 
-type Phase = 'checking' | 'login' | 'booting' | 'ready'
+type Phase = 'checking' | 'login' | 'booting' | 'storage-error' | 'ready'
 
 function EditorApp() {
   const theme = createTheme()
@@ -87,19 +88,26 @@ function EditorApp() {
   async function boot() {
     setPhase('booting')
     if (!booted) {
-      booted = true
       // Warm the editor so the first note opens instantly, and so notes stay
       // editable offline (the chunk can't be fetched then). Viewers never load it.
       void import('./editor/codemirror.ts')
-      await doc.load({ persist: true, readOnly: false })
-      const { ready } = await startSync({ onSignedOut: () => setSignedOut(true) })
+      let ready: Promise<void>
+      try {
+        await openAccountStorage()
+        await doc.load({ persist: true, readOnly: false })
+        ready = (await startSync({ onSignedOut: () => setSignedOut(true) })).ready
+      } catch {
+        setPhase('storage-error')
+        return
+      }
+      booted = true
       // Quick captures land on the server; pull them in right away.
       if (isTauri) void import('@tauri-apps/api/event').then(({ listen }) => listen('toybox-captured', () => void syncNow()))
       // Permissions and the personal home are established before showing cached content.
       await ready
       void startChatRuntime().catch(() => {})
       doc.setWriteGuard((object) => canEditBoard(object.kind === 'board' ? object.id : object.boardId))
-      if (!location.hash && boardId() === 'home' && !localStorage.getItem('doggynote.lastBoard')) openBoard(homeBoardId())
+      if (!location.hash && boardId() === 'home' && !rememberedBoard()) openBoard(homeBoardId())
       // The remembered board may have been deleted. Only decide once the first
       // sync has had its say, or a slow pull would bounce us home.
       void ready.then(() => {
@@ -122,6 +130,7 @@ function EditorApp() {
   })
 
   onMount(() => {
+    const sessionOff = watchAccountChanges()
     const inboxOff = startBoardInbox()
     const off = installShortcuts({ get readOnly() { return !editable() } })
     const clipOff = installClipboard({ get readOnly() { return !editable() } })
@@ -142,6 +151,7 @@ function EditorApp() {
       nativeOff?.()
       off()
       clipOff()
+      sessionOff()
       inboxOff()
       window.removeEventListener('pagehide', save)
       document.removeEventListener('visibilitychange', onVis)
@@ -153,11 +163,24 @@ function EditorApp() {
       <Match when={phase() === 'checking' || phase() === 'booting'}>
         <Loader />
       </Match>
+      <Match when={phase() === 'storage-error'}>
+        <main class="gone" role="alert">
+          <h1>Local storage is unavailable</h1>
+          <p>DoggyNote needs browser storage to open your boards and keep edits safe. Allow storage for this site, then try again.</p>
+          <button class="primary-btn" onClick={() => void boot()}>Retry</button>
+        </main>
+      </Match>
       <Match when={phase() === 'login'}>
         <Login onLogin={() => void boot()} />
       </Match>
       <Match when={phase() === 'ready'}>
         <div class="app" classList={{ 'read-only': !editable(), phone: phone() }}>
+          <Show when={(canReadBoard(boardId()) || isPreviewBoard(boardId())) && doc.getBoard(boardId())}>
+            <button class="bar-btn skip-board" onClick={() => {
+              document.querySelector<HTMLElement>('.viewport')?.focus({ preventScroll: true })
+              if (editable()) enterBoard()
+            }}>Skip to board</button>
+          </Show>
           <TopBar
             navigation
             readOnly={!editable()}

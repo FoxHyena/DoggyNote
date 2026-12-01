@@ -279,7 +279,7 @@ test('old-format notes still show, and get converted to markdown', async ({ page
   // The pull can take several pages on a busy server; re-fit until the card has arrived.
   const note = cardByText(page, 'Legacy pup')
   await expect(async () => {
-    await page.keyboard.press(`${MOD}+1`)
+    await page.getByTestId('canvas').press(`${MOD}+1`)
     await expect(note.locator('.md-h2')).toHaveText('Legacy pup', { timeout: 1000 })
   }).toPass({ timeout: 15_000 })
   await expect(note.locator('strong')).toHaveText('here')

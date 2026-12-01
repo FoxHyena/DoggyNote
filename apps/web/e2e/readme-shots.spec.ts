@@ -131,7 +131,7 @@ test('README screenshots', async ({ page, browser }) => {
   await fido.close()
 
   const settle = async () => {
-    await page.keyboard.press(`${MOD}+1`)
+    await page.getByTestId('canvas').press(`${MOD}+1`)
     await page.mouse.move(5, 890)
     await waitForSync(page)
     await expect(page.locator('[data-testid="card-image"][data-loaded]')).toHaveCount(2)

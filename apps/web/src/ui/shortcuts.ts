@@ -21,7 +21,7 @@ import {
 import { zoomBy, zoomTo, zoomToFit } from '../canvas/Canvas.tsx'
 import { toggleSnap } from '../state/grid.ts'
 
-const isTyping = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input,textarea,[contenteditable="true"]')
+const isTyping = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable="true"]')
 
 export function installShortcuts(opts: { readOnly: boolean }) {
   const onKey = (e: KeyboardEvent) => {
@@ -37,7 +37,7 @@ export function installShortcuts(opts: { readOnly: boolean }) {
     // dismisses canvas state; open menus and text fields keep their keys.
     const target = e.target as Element | null
     if (e.key === 'Escape' && !typing && !e.defaultPrevented && !opts.readOnly
-      && target?.closest?.('.topbar, .canvas-controls, .selection-bar')
+      && target?.closest?.('.viewport, .toolbar, .topbar, .canvas-controls, .selection-bar, .mobile-dock')
       && !target.closest('.menu, [role="menu"]')) {
       e.preventDefault()
       if (editingId()) endEdit()
@@ -47,22 +47,24 @@ export function installShortcuts(opts: { readOnly: boolean }) {
       return
     }
 
-    // Menu and toolbar buttons keep ordinary typing keys away from canvas edits.
-    // Text fields there (board title, Find a board) keep their own Backspace.
-    if (!typing && (e.target as Element)?.closest?.('.menu, .topbar, .canvas-controls, .follow-banner, .selection-bar') && !mod) {
+    if (mod && e.key.toLowerCase() === 'k') return void (e.preventDefault(), setPaletteOpen(!paletteOpen()))
+    if (typing || target?.closest?.('.trash, .menu, [role="menu"]')) return
+
+    // A focused canvas owns board zoom. Other controls retain the browser's zoom.
+    if (mod && target?.closest?.('.viewport') && !target.closest('button, a, [role="button"]')) {
+      if (e.key === '=' || e.key === '+') return void (e.preventDefault(), zoomBy(1.25))
+      if (e.key === '-' || e.key === '_') return void (e.preventDefault(), zoomBy(0.8))
+      if (e.key === '0') return void (e.preventDefault(), zoomTo(1))
+      if (e.key === '1') return void (e.preventDefault(), zoomToFit())
+    }
+    // A sticker's own keyboard target and transform ring act directly on the selected sticker.
+    const deletingSticker = (e.key === 'Delete' || e.key === 'Backspace') && target?.closest?.('.sticker-layer')
+    if (!mod && !deletingSticker && target?.closest?.('button, a, .topbar, .canvas-controls, .follow-banner, .selection-bar, .edit-dock, .mobile-dock')) {
       if (e.key === 'Backspace') e.preventDefault()
       return
     }
-
-    // Zoom works everywhere, including the read-only viewer.
-    if (mod && (e.key === '=' || e.key === '+')) return void (e.preventDefault(), zoomBy(1.25))
-    if (mod && (e.key === '-' || e.key === '_')) return void (e.preventDefault(), zoomBy(0.8))
-    if (mod && e.key === '0') return void (e.preventDefault(), zoomTo(1))
-    if (mod && e.key === '1') return void (e.preventDefault(), zoomToFit())
-    if (mod && e.key.toLowerCase() === 'k') return void (e.preventDefault(), setPaletteOpen(!paletteOpen()))
     if (mod && e.key === "'" && !opts.readOnly) return void (e.preventDefault(), toggleSnap())
 
-    if (typing) return
     if (opts.readOnly) {
       // WebKit treats Backspace as "go back"; a viewer shouldn't lose the board to a stray key.
       if (e.key === 'Backspace') e.preventDefault()

@@ -13,8 +13,15 @@ export async function commentProfiles(db: D1Database, comments: { kind?: string;
   return profiles
 }
 
-/** Include unchanged authors on every pull, so renaming does not rewrite comments. */
+/** Resolve authors only from boards and private rows visible to this account. */
 export async function readableCommentProfiles(db: D1Database, access: Access, userId: string): Promise<Profile[]> {
-  const { results } = await db.prepare("SELECT board_id,owner_id,json_extract(data,'$.authorId') AS author_id FROM objects WHERE kind='comment' AND COALESCE(json_extract(data,'$.purged'),0)=0").all<{ board_id: string; owner_id: string | null; author_id: string }>()
-  return commentProfiles(db, results.filter(r => (!r.owner_id || r.owner_id === userId) && access.canRead(r.board_id)).map(r => ({ kind: 'comment', authorId: r.author_id })))
+  const boardIds = [...access.boards.keys()].filter(access.canRead)
+  boardIds.push(`toybox:${userId}`)
+  const { results } = await db.prepare(`SELECT id,username,display_name AS displayName FROM users WHERE id IN (
+    SELECT json_extract(data,'$.authorId') FROM objects
+    WHERE board_id IN (SELECT value FROM json_each(?1))
+      AND kind='comment' AND COALESCE(json_extract(data,'$.purged'),0)=0
+      AND (owner_id IS NULL OR owner_id=?2)
+  )`).bind(JSON.stringify(boardIds), userId).all<Profile>()
+  return results
 }

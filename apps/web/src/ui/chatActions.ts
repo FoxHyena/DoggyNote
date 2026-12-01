@@ -1,7 +1,8 @@
+import { syncPendingChanges } from '../state/syncPending.ts'
 import { DEFAULT_SIZE, cardLabel, isAlive, mdToText, findFreeSpot, newId, union, type Card, type Change, type Connection, type Rect } from '@doggynote/core'
 import type { ChatTurn } from '@doggynote/core/chat'
 import * as doc from '../state/doc.ts'
-import { attachContext, contextLinks, openChat, syncChatChanges } from '../state/chats.ts'
+import { attachContext, contextLinks, openChat } from '../state/chats.ts'
 import { createCard } from '../state/actions.ts'
 import { API_BASE, api } from '../state/api.ts'
 import { centrePlacement } from './Toolbar.tsx'
@@ -32,7 +33,7 @@ export async function branchChat(chat: Card<'chat'>, turn?: ChatTurn) {
     return
   }
   pendingBranches.set(key, id)
-  await syncChatChanges()
+  await syncPendingChanges()
   await api(`/api/chats/${encodeURIComponent(chat.id)}/branch`, { method: 'POST', json: { targetId: id, messageId: turn.id } })
   // The inherited snapshot stays exact; current source links control only the next send.
   attachContext(id, turn.context.sources.map((s) => s.id))

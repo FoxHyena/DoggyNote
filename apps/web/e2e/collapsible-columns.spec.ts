@@ -207,12 +207,12 @@ test('column collapse stays on its header after returning from the overview', as
   await expect(f.column).toHaveClass(/selected/)
   // Select the column, then switch to the existing overview with a real shortcut.
   for (let i = 1; i <= 5; i++) {
-    await page.keyboard.press(`${MOD}+-`)
+    await page.getByTestId('canvas').press(`${MOD}+-`)
     await expect.poll(async () => (await camera(page)).zoom).toBeCloseTo(0.8 ** i, 4)
   }
   await expect(page.getByTestId('lod-layer')).toBeVisible()
   await expect(page.getByTestId('selection-column-toggle')).toHaveCount(0)
-  await page.keyboard.press(`${MOD}+0`)
+  await page.getByTestId('canvas').press(`${MOD}+0`)
   await expect.poll(async () => (await camera(page)).zoom).toBeCloseTo(1, 4)
   await f.toggle.click()
   await expect(f.toggle).toHaveAttribute('aria-expanded', 'false')

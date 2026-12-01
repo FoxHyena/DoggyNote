@@ -44,7 +44,7 @@ app.use('*', async (c, next) => {
       headers: {
         'access-control-allow-origin': origin,
         'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-        'access-control-allow-headers': 'authorization, content-type, x-doggynote-protocol',
+        'access-control-allow-headers': 'authorization, content-type, x-doggynote-protocol, x-doggynote-account',
         'access-control-max-age': '86400',
         vary: 'origin',
       },
@@ -93,7 +93,7 @@ app.route('/', desktop)
 
 const authed = new Hono<AppEnv>()
 authed.use('*', requireUser)
-authed.use('/sync', async (c, next) => {
+for (const path of ['/sync', '/inbox/capture']) authed.use(path, async (c, next) => {
   if (c.req.header('x-doggynote-protocol') !== '4') return c.json({ error: 'Update DoggyNote to edit together. Your local changes are preserved.', updateRequired: true }, 426)
   await next()
 })

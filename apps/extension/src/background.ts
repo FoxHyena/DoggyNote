@@ -2,7 +2,7 @@ import { CLIPPER_REDIRECT } from '@doggynote/core'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, processImage } from '@doggynote/browser-images'
 import type { ImageSource } from '@doggynote/core'
 import type { Connection, PanelState } from './protocol.ts'
-import { clearDraft, getDraft, putDraft, updateDraftIfCurrent } from './storage.ts'
+import { clearDraft, getDraft, getDraftInfo, putDraft, updateDraftIfCurrent } from './storage.ts'
 
 const protectedStorage = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 let operation: Promise<unknown> | undefined
@@ -26,10 +26,10 @@ async function connection(): Promise<Connection | undefined> {
 }
 async function changed() { await chrome.storage.local.set({ revision: crypto.randomUUID() }) }
 async function state(): Promise<PanelState> {
-  const c = await connection(), draft = await getDraft()
+  const c = await connection(), draft = await getDraftInfo()
   const settings = await chrome.storage.local.get('lastBoard') as { lastBoard?: { userId: string; id: string } }
   const valid = c && c.expiresAt > Date.now()
-  return { connected: !!valid, username: c?.user.username, capture: draft?.capture, lastBoardId: settings.lastBoard?.userId === c?.user.id ? settings.lastBoard?.id : undefined }
+  return { connected: !!valid, userId: c?.user.id, hasPreview: draft?.hasPreview, username: c?.user.username, capture: draft?.capture, lastBoardId: settings.lastBoard?.userId === c?.user.id ? settings.lastBoard?.id : undefined }
 }
 async function api<T>(path: string, init: RequestInit = {}, json?: unknown): Promise<T> {
   const c = await connection()

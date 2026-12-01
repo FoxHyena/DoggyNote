@@ -4,6 +4,7 @@ import type { AgentChange, AgentObject } from '@doggynote/core/agent'
 import * as doc from './doc.ts'
 import { api } from './api.ts'
 import { syncNow } from './sync.ts'
+import { syncPendingChanges } from './syncPending.ts'
 import { boardId, camera, clearSelection, endEdit, setBoardIdSignal, setCamera, viewport } from './ui.ts'
 import { showToast } from './toast.ts'
 import { rectOf } from '../canvas/layout.ts'
@@ -192,10 +193,7 @@ export async function decidePreview(action: 'approve' | 'reject'): Promise<strin
   const p = preview()
   if (!p) return null
   try {
-    if (action === 'approve') {
-      await syncNow()
-      if (doc.outboxSize()) throw new Error('Your local edits are still waiting to sync. Reconnect and try again.')
-    }
+    if (action === 'approve') await syncPendingChanges()
     await api(`/api/agent-proposals/${p.id}/${action}`, { method: 'POST', json: {} })
     exitPreview()
     if (action === 'approve') {

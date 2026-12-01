@@ -151,19 +151,15 @@ export function cancelEdit() {
 const LAST_BOARD_KEY = 'doggynote.lastBoard'
 const isViewer = () => location.pathname.startsWith('/s/')
 
+export function rememberedBoard(): Id | null {
+  try { return localStorage.getItem(LAST_BOARD_KEY) } catch { return null }
+}
+
 function boardFromHash(): Id {
   const m = location.hash.match(/^#\/b\/([^/?#]+)/)
   if (m) return decodeURIComponent(m[1])
   // The editor reopens where you left off; a share link always starts at its root.
-  if (!isViewer()) {
-    try {
-      const last = localStorage.getItem(LAST_BOARD_KEY)
-      if (last) return last
-    } catch {
-      // storage unavailable
-    }
-  }
-  return HOME_BOARD_ID
+  return (!isViewer() && rememberedBoard()) || HOME_BOARD_ID
 }
 
 const RECENT_KEY = 'doggynote.recentBoards'

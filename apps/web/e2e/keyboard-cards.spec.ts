@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { addNote, cardByText, freshBoard } from './helpers.ts'
+import { MOD, addNote, cardByText, freshBoard } from './helpers.ts'
 
 // The board without a mouse: Tab lands on a card, Option/Alt + arrows go from card to
 // card, Enter does what a double-click does, and every card has a name to hear.
@@ -74,4 +74,32 @@ test('colours, the card toolbar and note headings make sense to a screen reader'
   await expect(page.getByRole('button', { name: 'Sky blue' })).toBeVisible()
   await expect(note.getByRole('heading', { level: 3, name: 'Trip to the coast' })).toBeVisible()
   await expect(note).toHaveAttribute('aria-label', 'Note: Trip to the coast')
+})
+
+test('Skip to board reaches a note and formatting works through keyboard controls', async ({ page, browserName }) => {
+  await freshBoard(page)
+  const note = await addNote(page, 'Take the lead')
+  await page.reload()
+  const skip = page.getByRole('button', { name: 'Skip to board' })
+  await expect(skip).toBeAttached()
+  // With Safari's default keyboard preference, Option+Tab visits every control.
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+  await expect(skip).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(note).toBeFocused()
+  await page.keyboard.press('Enter')
+  const editor = page.getByTestId('note-editor')
+  await expect(editor).toBeFocused()
+  await editor.press(`${MOD}+a`)
+  await editor.press('Alt+F10')
+  const bold = page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Bold', exact: true })
+  await expect(bold).toBeFocused()
+  await bold.press('Escape')
+  await expect(editor).toBeFocused()
+  await editor.press('Alt+F10')
+  await bold.press('Space')
+  await expect(editor).toBeFocused()
+  await editor.press('Escape')
+  await expect(note).toBeFocused()
+  await expect(note.locator('strong')).toHaveText('Take the lead')
 })
