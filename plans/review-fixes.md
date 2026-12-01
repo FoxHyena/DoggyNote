@@ -34,3 +34,11 @@ Apply server migrations `0025_scoped_reads.sql` and `0026_quick_capture.sql` in 
 Browser sign-out requires a server acknowledgement because the browser session uses an HTTP-only cookie. If the acknowledgement is lost, the user can retry. Retained work reopens under the same account. Existing local data without a verifiable owner remains preserved and isolated.
 
 The four representative screenshots show [desktop formatting in dark mode](../docs/qa/review-fixes/desktop-formatting-dark.png), [desktop deletion confirmation in light mode](../docs/qa/review-fixes/desktop-deletion-light.png), [phone Add in dark mode](../docs/qa/review-fixes/phone-add-dark.png) and [phone selection in light mode](../docs/qa/review-fixes/phone-selection-light.png).
+
+### Verification
+
+- All 706 unit and integration tests passed. Workspace typechecks, the production web build, Worker dry-run bundle and Chrome extension packaging passed.
+- The functional browser matrix covered 1,657 cases on desktop Chromium and WebKit, phone Chromium and WebKit, and tablet WebKit. All 1,640 runnable cases passed across the shards and post-fix rerun. The project skipped 17 cases. Three cases passed on a configured retry. One Chromium shard exposed a separate legacy image with missing metadata during photo repair. The fix passed both engines with an explicit malformed-card fixture and passed the rerun of the failed shard case.
+- Both Chrome extension end-to-end tests passed with a real extension service worker. They covered a delayed board list, an unavailable destination, image retry, worker restart, and a save that retained the preview and reused the destination list.
+- Desktop account tests used the browser-based Tauri bridge fixture, including a simulated locked Keychain. Phone and tablet checks used touch emulation. Production deployment and physical-device testing were outside this implementation.
+- All six Chromium performance checks passed with the functional runners stopped. On the 1,000-card, 300-image board, 42 cards were mounted at 100% zoom, p95 pan frame time was 16.7 ms, and measured JavaScript heap was 20 MB.
