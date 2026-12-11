@@ -14,10 +14,11 @@ import { SIZES, repairImage, localBlob, markUploaded, onAssetQueued, pendingUplo
 import { showToast } from './toast.ts'
 import { COPY } from '@doggynote/theme'
 import { PUSH_CHUNK, budgetChanges } from './pushBudget.ts'
+import { shouldPoll } from './activity.ts'
 
 // Background sync: upload images, push queued patches, then pull everything
 // newer than our cursor. Runs on every local change (debounced), on focus, when
-// the network returns, and every 10 s while the tab is visible.
+// the network returns, and every 10 s while the window is in use (state/activity.ts).
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error' | 'signed-out'
 // Starts as 'syncing': until the first round finishes, "Synced" would be a lie.
@@ -375,7 +376,7 @@ export async function startSync(opts: { onSignedOut: () => void }): Promise<{ re
   window.addEventListener('online', () => void syncNow())
   window.addEventListener('focus', () => void syncNow())
   setInterval(() => {
-    if (document.visibilityState !== 'visible') return
+    if (!shouldPoll()) return
     if (roomLive && Date.now() - (lastSyncAt() ?? 0) < LIVE_POLL_MS - POLL_MS / 2) return
     void syncNow()
   }, POLL_MS)

@@ -14,6 +14,7 @@ import { TopBar } from './ui/TopBar.tsx'
 import { Loader } from './ui/Loader.tsx'
 import { CommentsPanel } from './ui/CommentsPanel.tsx'
 import { BoardIconSvg, DogMark } from './ui/icons.tsx'
+import { shouldPoll } from './state/activity.ts'
 
 type Shared = { profiles?: Profile[]; rootBoardId: string; sharedBoards: string[]; objects: Obj[] }
 
@@ -41,7 +42,7 @@ export function Viewer(props: { token: string }) {
   })
   onMount(() => {
     const refresh = () => { if (document.visibilityState === 'visible') void refetch() }
-    const timer = setInterval(refresh, 10_000)
+    const timer = setInterval(() => { if (shouldPoll()) refresh() }, 10_000)
     window.addEventListener('focus', refresh)
     onCleanup(() => { generation++; clearInterval(timer); window.removeEventListener('focus', refresh); setShareToken(null); clearProfiles(false) })
   })
