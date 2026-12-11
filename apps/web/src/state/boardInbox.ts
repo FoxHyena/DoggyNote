@@ -5,6 +5,7 @@ import { boardId } from './ui.ts'
 import { canReadBoard } from './access.ts'
 import { user } from './session.ts'
 import { syncNow } from './sync.ts'
+import { shouldPoll } from './activity.ts'
 
 export const [boardInboxItems, setBoardInboxItems] = createSignal<BoardInboxItem[]>([])
 export const [boardInboxError, setBoardInboxError] = createSignal('')
@@ -41,7 +42,7 @@ export function startBoardInbox() {
     const refresh = () => { if (document.visibilityState !== 'hidden') void refreshBoardInbox() }
     window.addEventListener('focus', refresh)
     window.addEventListener('doggynote:board-changed', refresh)
-    const timer = setInterval(refresh, 15000)
+    const timer = setInterval(() => { if (shouldPoll()) refresh() }, 15000)
     onCleanup(() => { ++request; clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('doggynote:board-changed', refresh) })
     return dispose
   })

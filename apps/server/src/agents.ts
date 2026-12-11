@@ -492,12 +492,15 @@ agents.get('/agent-proposals', requireUser, async (c) => {
   c.header('cache-control', 'no-store')
   // Every open board polls this; most people have no proposals, so skip reading the workspace.
   if (!results.length) return c.json({ proposals: [] })
-  const parsed = results.map((p) => ({ p, changes: JSON.parse(p.changes) as AgentChange[] }))
-  const a = await loadAccess(c.env.DB, c.get('user')), current = await recordsFor(c.env.DB, parsed.flatMap(({ changes }) => changes.map((ch) => ch.id)))
   const boardId = c.req.query('boardId')
+  // Filter by board first: the access check and object re-read below cost D1 rows
+  // on every poll, so only pay them for proposals this board would show.
+  const parsed = results.map((p) => ({ p, changes: JSON.parse(p.changes) as AgentChange[] }))
+    .filter(({ changes }) => !boardId || changes.some((ch) => onBoard(ch.after) === boardId || (ch.before && onBoard(ch.before) === boardId)))
+  if (!parsed.length) return c.json({ proposals: [] })
+  const a = await loadAccess(c.env.DB, c.get('user')), current = await recordsFor(c.env.DB, parsed.flatMap(({ changes }) => changes.map((ch) => ch.id)))
   const proposals = parsed.flatMap(({ p, changes }) => {
     if (!canReviewChanges(a, c.get('user').id, changes, current)) return []
-    if (boardId && !changes.some((ch) => onBoard(ch.after) === boardId || (ch.before && onBoard(ch.before) === boardId))) return []
     return [{ id: p.id, label: p.label, status: p.status, createdAt: p.created_at, appliedAt: p.applied_at, count: changes.length }]
   })
   c.header('cache-control', 'no-store')

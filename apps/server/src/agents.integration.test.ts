@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { noteDocument, noteState, replaceText } from '@doggynote/core'
 import { agents } from './agents.ts'
 import { sha256Hex } from './crypto.ts'
@@ -559,5 +559,20 @@ it('recognizes the exact absolute image payload staged by a previous connector a
     const modern = { ...legacy, idempotencyKey: 'explicit-key', placeImagesBelowBoard: false }
     expect((await submit(modern)).status).toBe(201)
     expect((await submit({ ...retry, idempotencyKey: modern.idempotencyKey })).status).toBe(409)
+  } finally { f.sql.close() }
+})
+
+it('lists proposals for a board without reading the workspace for proposals on other boards', async () => {
+  const f = await fixture()
+  try {
+    const body = { idempotencyKey: 'list-by-board', label: 'One note', operations: [{ action: 'create', object: f.card('listed', 'Listed') }] }
+    expect((await f.request('/agent/proposals', body, f.token)).status).toBe(201)
+    const list = async (boardId: string) => (await (await f.request(`/agent-proposals?boardId=${boardId}`)).json() as { proposals: { label: string }[] }).proposals
+    expect((await list('root')).map((p) => p.label)).toEqual(['One note'])
+    // An open board polls this; another board's proposals must not cost an access check or object reads.
+    const prepare = vi.spyOn(f.sql, 'prepare')
+    expect(await list('elsewhere')).toEqual([])
+    expect(prepare.mock.calls.map(([text]) => text).filter((text) => /FROM objects|access_revision/.test(text))).toEqual([])
+    prepare.mockRestore()
   } finally { f.sql.close() }
 })

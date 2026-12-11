@@ -11,7 +11,11 @@ import { endEdit } from '../state/ui.ts'
 import * as doc from '../state/doc.ts'
 import { BoardIconSvg, Icon } from './icons.tsx'
 import { agentDialogKeys } from './agentDialog.ts'
+import { shouldPoll } from '../state/activity.ts'
 import './agents.css'
+
+const OPEN_POLL_MS = 10_000
+const PROPOSAL_POLL_MS = 60_000
 
 type Summary = { id: string; label: string; status: string; count: number; createdAt: number }
 type Detail = ProposalDetail
@@ -24,10 +28,13 @@ export function AgentProposals(props: { boardId: string; renderTrigger?: (contro
   const [last, setLast] = createSignal(new Map<string, Summary[]>())
   createEffect(() => { if (list.state === 'ready') { const id = props.boardId, v = list.latest ?? []; setLast((m) => new Map(m).set(id, v)) } })
   const values = () => last().get(props.boardId) ?? []
-  const refresh = async () => { try { await refetch() } catch { /* The last good list stays; the dialog shows a retry. */ } }
+  let lastRefresh = Date.now()
+  const refresh = async () => { lastRefresh = Date.now(); try { await refetch() } catch { /* The last good list stays; the dialog shows a retry. */ } }
   createEffect(on(proposalsChanged, () => void refresh(), { defer: true }))
   onMount(() => {
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') void refresh() }, 10_000)
+    // Each poll costs an access check and a re-read of the proposals' objects, so the
+    // badge only needs a slow backstop; focus and proposalsChanged refresh at once.
+    const timer = setInterval(() => { if (shouldPoll() && (open() || Date.now() - lastRefresh >= PROPOSAL_POLL_MS - 1000)) void refresh() }, OPEN_POLL_MS)
     const focus = () => void refresh()
     window.addEventListener('focus', focus)
     onCleanup(() => { clearInterval(timer); window.removeEventListener('focus', focus) })
