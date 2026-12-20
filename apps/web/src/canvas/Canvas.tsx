@@ -74,6 +74,7 @@ import { LodLayer } from './LodLayer.tsx'
 import { Connections, createConnectionGeometry } from './Connections.tsx'
 import { cardEl, rectOf, columnInsertIndex, worldPosition, worldSticker, freezeArea, thawAreas, setMeasuring } from './layout.ts'
 import { setDropTarget, dropTarget, connectPreview, setConnectPreview, draggingIds, setDraggingIds, resizingId, setResizingId } from './dnd.ts'
+import { isExtensionCard } from '../state/extensionFrames.ts'
 import { snapTick, snapToGrid } from '../state/grid.ts'
 import { handleCanvasDrop, handleCanvasPaste } from './paste.ts'
 import { isClipProxy } from '../state/clipboard.ts'
@@ -1354,7 +1355,7 @@ export function Canvas(props: { readOnly: boolean }) {
     }
     // A colour card has no caret: a double tap just opens its panel.
     // A sketch opens its editor on a double tap, like a double-click.
-    else if (!lod() && (c.type === 'swatch' || c.type === 'sketch') && double) beginEdit(g.id)
+    else if (!lod() && (c.type === 'swatch' || c.type === 'sketch' || isExtensionCard(c)) && double) beginEdit(g.id)
   }
 
   function swallowNextClick() {
@@ -1416,7 +1417,7 @@ export function Canvas(props: { readOnly: boolean }) {
         return
       }
       // An image types its caption right under it; a colour card opens its panel; a sketch opens its editor.
-      if ((card?.type === 'image' || card?.type === 'swatch' || card?.type === 'sketch') && !lod()) {
+      if (card && (card.type === 'image' || card.type === 'swatch' || card.type === 'sketch' || isExtensionCard(card)) && !lod()) {
         e.preventDefault()
         lastPress = null
         beginEdit(card.id)
@@ -1736,7 +1737,7 @@ export function Canvas(props: { readOnly: boolean }) {
 // ---- editing on touch ------------------------------------------------------------
 
 /** Cards edited in a panel or editor of their own, with no caret on the card and no keyboard to make room for. */
-const panelEdit = (id: Id) => { const t = doc.getCard(id)?.type; return t === 'swatch' || t === 'sketch' }
+const panelEdit = (id: Id) => { const c = doc.getCard(id); return c?.type === 'swatch' || c?.type === 'sketch' || isExtensionCard(c) }
 let movedWhileEditing = false
 /** Phones and short touch screens get the editing camera and keyboard handling. */
 const focusEdits = () => touch() && (phone() || visibleArea().height < 600)

@@ -1,0 +1,151 @@
+import { createSocket } from 'node:dgram'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { expect, test, type Page } from '@playwright/test'
+import { MOD, camera, freshBoard, waitForSync } from './helpers.ts'
+import { API_PORT } from './ports.ts'
+import { seedCards } from './touch.ts'
+
+// Prototype: a sandboxed page inside a card (docs/extensions-prototype.md).
+
+const card = (page: Page) => page.getByTestId('extension-card').first()
+const frame = (page: Page) => page.frameLocator('[data-testid=extension-frame]').first()
+const ready = (page: Page) => expect(page.locator('[data-testid=extension-frame][data-ready]').first()).toBeAttached()
+const seed = (page: Page, content: object, extra: object[] = []) => seedCards(page, [{ type: 'extension', x: 40, y: 40, w: 300, content }, ...extra] as never)
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('doggynote.proto.extensions', '1'))
+  await freshBoard(page)
+})
+
+test('double-click uses the card, Escape leaves, one undo restores it, and the data syncs', async ({ page }) => {
+  await seed(page, { extension: 'counter' })
+  await ready(page)
+  await card(page).dblclick()
+  await frame(page).getByRole('button', { name: 'Add one' }).click()
+  await frame(page).getByRole('button', { name: 'Add one' }).click()
+  await frame(page).getByLabel('Name').fill('Rex')
+  await expect(frame(page).locator('#n')).toHaveText('2')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('extension-frame')).toHaveAttribute('inert', '')
+  await waitForSync(page)
+  await page.reload()
+  await ready(page)
+  await expect(frame(page).locator('#n')).toHaveText('2')
+  await expect(frame(page).getByLabel('Name')).toHaveValue('Rex')
+
+  await card(page).dblclick()
+  await frame(page).getByRole('button', { name: 'Add one' }).click()
+  await expect(frame(page).locator('#n')).toHaveText('3')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('extension-frame')).toHaveAttribute('inert', '')
+  await page.keyboard.press(`${MOD}+z`)
+  await expect(frame(page).locator('#n')).toHaveText('2')
+})
+
+test('until it is in use, drag moves the card and the wheel pans the board', async ({ page }) => {
+  await seed(page, { extension: 'counter' })
+  await ready(page)
+  const before = (await card(page).boundingBox())!
+  await page.mouse.move(before.x + 100, before.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(before.x + 220, before.y + 120, { steps: 6 })
+  await page.mouse.up()
+  await expect.poll(async () => Math.round((await card(page).boundingBox())!.x - before.x)).toBeGreaterThan(90)
+  const at = (await card(page).boundingBox())!, cam = await camera(page)
+  await page.mouse.move(at.x + 60, at.y + 60)
+  await page.mouse.wheel(0, 120)
+  await expect.poll(async () => JSON.stringify(await camera(page))).not.toBe(JSON.stringify(cam))
+  // In use, a pinch still zooms the board, not the browser page.
+  await card(page).dblclick()
+  const box = (await card(page).boundingBox())!
+  await page.mouse.move(box.x + 60, box.y + 100)
+  await page.keyboard.down('Control')
+  await page.mouse.wheel(0, -60)
+  await page.keyboard.up('Control')
+  await expect.poll(async () => (await camera(page)).zoom).toBeGreaterThan(1)
+})
+
+// The Worker also serves the built app, with the real security headers the site sends.
+for (const [where, base] of [['preview build', ''], ['site headers', `http://localhost:${API_PORT}`]] as const) {
+  test(`a hostile page gets nothing: ${where}`, async ({ page }) => {
+    // What really arrives, not what the browser says it tried.
+    const outside: string[] = []
+    const server = createServer((req, res) => { outside.push(req.url!); res.setHeader('access-control-allow-origin', '*'); res.end('ok') })
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    const target = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    await seed(page, { extension: 'probe', query: `target=${encodeURIComponent(target)}&leave=1`, height: 420 })
+    if (base) {
+      // Seeding already ran the card on the preview build, which has no security headers: start clean.
+      const hash = new URL(page.url()).hash
+      await page.goto('about:blank')
+      await page.waitForTimeout(500)
+      outside.length = 0
+      await page.goto(`${base}/${hash}`)
+    }
+    const el = page.getByTestId('extension-frame')
+    await expect(el).toHaveAttribute('data-probe', /webrtc/, { timeout: 30_000 })
+    const r = JSON.parse((await el.getAttribute('data-probe'))!) as Record<string, string>
+    console.log(where, test.info().project.name, JSON.stringify(r))
+    for (const k of ['cookie', 'storage', 'parentDom', 'topNavigate', 'apiFetch', 'outsideFetch', 'outsideImage', 'popup']) expect.soft(r[k], k).toMatch(/^blocked/)
+    // Typing on the board never lands in the frame, however often it grabs focus.
+    await page.waitForTimeout(400)
+    await page.keyboard.type('secret')
+    await page.waitForTimeout(300)
+    expect((JSON.parse((await el.getAttribute('data-probe'))!) as Record<string, string>).stolenKeys).toBeUndefined()
+    // Its write while nobody was using the card was refused.
+    expect(await page.evaluate(async (id) => {
+      const res = await fetch('/api/sync', { headers: { 'x-doggynote-protocol': '4' } })
+      return JSON.stringify(await res.json()).includes('hacked') ? id : null
+    }, 'written')).toBeNull()
+    console.log(where, test.info().project.name, 'outside requests', JSON.stringify(outside))
+    server.close()
+    if (base) expect(outside).toEqual([])
+    expect(page.url()).toContain('#/b/')
+  })
+}
+
+test('can the frame reach out over WebRTC? (recorded, not enforced)', async ({ page }) => {
+  let packets = 0
+  const stun = createSocket('udp4')
+  stun.on('message', () => { packets++ })
+  await new Promise<void>((done) => stun.bind(0, '127.0.0.1', done))
+  await seed(page, { extension: 'counter' })
+  await ready(page)
+  const inner = page.frames().find((f) => f.url().includes('/extension-frames/counter'))!
+  for (const route of ['direct', 'child frame', 'srcdoc script'] as const) {
+    packets = 0
+    const state = await inner.evaluate(async ({ port, route }) => {
+      let w = window as Window & typeof globalThis
+      if (route === 'srcdoc script') {
+        // A child running its own script needs no access from us: it gets untouched globals.
+        const f = document.createElement('iframe')
+        const heard = new Promise<string>((r) => { addEventListener('message', (e) => { if (e.source === f.contentWindow) r(String(e.data)) }); setTimeout(() => r('child never ran'), 4000) })
+        try { f.srcdoc = `<script>(async()=>{try{const pc=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${port}'}]});pc.createDataChannel('x');await pc.setLocalDescription(await pc.createOffer());setTimeout(()=>parent.postMessage('ran '+pc.iceGatheringState,'*'),2500)}catch(e){parent.postMessage('blocked '+e.name,'*')}})()<\/script>` } catch (e) { return `refused: ${(e as Error).name}` }
+        document.body.append(f)
+        return heard
+      }
+      if (route === 'child frame') { const f = document.createElement('iframe'); document.body.append(f); if (!f.contentWindow) return 'no child'; w = f.contentWindow as typeof w }
+      try {
+        if (!w.RTCPeerConnection) return 'absent'
+        const pc = new w.RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }] })
+        pc.createDataChannel('x')
+        await pc.setLocalDescription(await pc.createOffer())
+        await new Promise((r) => setTimeout(r, 2500))
+        return pc.iceGatheringState
+      } catch (e) { return `blocked: ${(e as Error).name}` }
+    }, { port: (stun.address() as AddressInfo).port, route })
+    console.log('webrtc', test.info().project.name, route, state, 'packets', packets)
+  }
+  stun.close()
+})
+
+test('only so many frames run at once; the rest show their summary', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('doggynote.proto.extensionLimit', '2'))
+  await seed(page, { extension: 'counter', summary: 'one' }, [2, 3, 4].map((n) => ({ type: 'extension', x: 40, y: 40 + (n - 1) * 130, w: 300, content: { extension: 'counter', summary: `card ${n}`, height: 110 } })))
+  await expect(page.getByTestId('extension-frame')).toHaveCount(2)
+  await expect(page.getByTestId('extension-summary')).toHaveCount(2)
+  const parked = page.getByTestId('extension-card').filter({ has: page.getByTestId('extension-summary') }).first()
+  await parked.dblclick()
+  await expect(page.getByTestId('extension-summary')).toHaveCount(1)
+})

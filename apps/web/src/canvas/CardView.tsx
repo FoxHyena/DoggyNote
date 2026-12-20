@@ -27,6 +27,8 @@ import { SwatchCard } from '../cards/SwatchCard.tsx'
 import { SketchCard } from '../cards/SketchCard.tsx'
 import { InkCard } from '../cards/InkCard.tsx'
 import { TableCard } from '../cards/table/TableGrid.tsx'
+import { ExtensionCard } from '../cards/ExtensionCard.tsx'
+import { isExtensionCard } from '../state/extensionFrames.ts'
 import { connectMode } from '../state/ui.ts'
 import { CardLabels } from '../ui/Labels.tsx'
 import { SyncedMarker } from '../ui/SyncedCopies.tsx'
@@ -118,6 +120,7 @@ export function CardView(props: { card: Card; lod: boolean; readOnly: boolean; i
           </div>
         }
       >
+        <Match when={isExtensionCard(props.card)}><ExtensionCard {...props2()} /></Match>
         <Match when={props.card.type === 'chat'}><ChatCard {...(props2() as CardProps<'chat'>)} /></Match>
         <Match when={props.card.type === 'note'}>
           <NoteCard {...(props2() as CardProps<'note'>)} />

@@ -15,6 +15,7 @@ import { isFetchableUrl, proxyImage, unfurl } from './unfurl.ts'
 import { conventions } from './conventions.ts'
 import { movies } from './movies.ts'
 import { realtime } from './realtime.ts'
+import { extensionFrames } from './extensionFrames.ts'
 import { clipper } from './clipper.ts'
 
 export type { Env } from './env.ts'
@@ -90,6 +91,7 @@ app.route('/', clipper)
 app.route('/', chats)
 app.route('/', realtime)
 app.route('/', desktop)
+app.route('/', extensionFrames)
 
 const authed = new Hono<AppEnv>()
 authed.use('*', requireUser)

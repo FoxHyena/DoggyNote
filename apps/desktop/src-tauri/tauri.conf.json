@@ -42,6 +42,7 @@
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
+        "frame-src": "https://notepad.dog/api/extension-frames/ http://localhost:8787/api/extension-frames/",
         "img-src": "'self' data: blob: https: http:",
         "connect-src": "'self' ipc: http://ipc.localhost https: wss: http://localhost:8787 ws://localhost:8787"
       }
