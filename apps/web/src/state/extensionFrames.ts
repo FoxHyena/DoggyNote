@@ -32,3 +32,16 @@ export function claimFrame() {
     },
   }
 }
+
+// An idle page can still call focus() and catch what's typed elsewhere: `inert` doesn't stop it
+// (Chromium and iOS Safari). So an extension that takes the keyboard while idle is stopped until reload.
+const [stopped, setStopped] = createSignal<ReadonlySet<string>>(new Set())
+export const isStopped = (extension: string) => stopped().has(extension)
+let lastFocus: HTMLElement | null = null
+if (extensionsOn) document.addEventListener('focusin', (e) => { if (!(e.target instanceof HTMLIFrameElement)) lastFocus = e.target as HTMLElement })
+
+/** Stop it everywhere, then give the keyboard back to the field that had it. */
+export function stopExtension(extension: string) {
+  setStopped((s) => new Set(s).add(extension))
+  if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true })
+}

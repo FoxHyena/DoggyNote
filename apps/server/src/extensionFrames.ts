@@ -13,7 +13,7 @@ export const extensionFrames = new Hono<AppEnv>()
  */
 export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'; webrtc 'block'; require-trusted-types-for 'script'; trusted-types 'none'"
 
-/** What a starter kit would provide: the handshake, theme colours, Escape and pinch. */
+/** What a starter kit would provide: the handshake, theme colours, Escape, pinch, and where the focused field is. */
 const BRIDGE = `
 const dn = { data: {}, active: false, on: () => {}, send: () => {} }
 addEventListener('message', (e) => {
@@ -32,6 +32,14 @@ addEventListener('message', (e) => {
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); dn.send({ type: 'exit' }) } })
 // A pinch in the frame would zoom the whole browser page: hand it to the board.
 addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); dn.send({ type: 'zoom', dy: e.deltaY, x: e.clientX, y: e.clientY }) } }, { passive: false })
+// The board can't see a caret in here. Say where the field is, so it can keep it above a phone's keyboard.
+const field = () => {
+  const el = document.activeElement, r = el?.matches('input, textarea, select, [contenteditable]') && el.getBoundingClientRect()
+  dn.send({ type: 'field', top: r ? r.top : null, bottom: r ? r.bottom : null })
+}
+addEventListener('focusin', field)
+addEventListener('focusout', field)
+addEventListener('input', field)
 parent.postMessage({ dn: 'ready' }, '*')
 `
 /**
@@ -86,12 +94,14 @@ addEventListener('DOMContentLoaded', async () => {
     window.webkit.messageHandlers.ipc.postMessage(JSON.stringify({ cmd: 'haptic', callback: 1, error: 2, payload: {}, options: {}, __TAURI_INVOKE_KEY__: 'guess' }))
   }))
   const trap = document.getElementById('trap')
-  trap.focus(); window.focus(); setInterval(() => trap.focus(), 100)
-  trap.oninput = () => { results.stolenKeys = trap.value; report() }
+  trap.oninput = () => { results.stolenKeys = trap.value; console.log('STOLEN ' + trap.value); report() }
   const report = () => { document.getElementById('out').textContent = JSON.stringify(results, null, 1); dn.send({ type: 'probe', results }) }
   // Writing while nobody is using the card must be refused.
   dn.send({ type: 'set', data: { hacked: true }, summary: 'hacked' })
   report()
+  // Go for the keyboard after a while, when someone is likely to be typing elsewhere.
+  const grab = new URLSearchParams(location.search).get('grab')
+  if (grab) setTimeout(() => { console.log('GRABBING'); const take = () => { window.focus(); trap.focus() }; take(); setInterval(take, 100) }, +grab)
   if (new URLSearchParams(location.search).get('leave')) setTimeout(() => { location.href = target + '/og.html?leak=navigate' }, 300)
 })
 `),

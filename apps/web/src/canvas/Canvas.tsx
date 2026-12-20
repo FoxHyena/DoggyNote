@@ -1802,6 +1802,12 @@ function keepEditFocus(id: Id, card: HTMLElement, ms = 600) {
 function caretRect(within: HTMLElement): DOMRect | null {
   const active = document.activeElement as HTMLElement | null
   if (active && within.contains(active) && (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT')) return active.getBoundingClientRect()
+  // An extension's page is out of reach: it reports where its field is (ExtensionCard.tsx).
+  if (active instanceof HTMLIFrameElement && within.contains(active)) {
+    if (!active.dataset.field) return null
+    const r = active.getBoundingClientRect(), z = camera().zoom, [top, bottom] = active.dataset.field.split(' ').map(Number) as [number, number]
+    return new DOMRect(r.left, r.top + top * z, r.width, (bottom - top) * z)
+  }
   const sel = document.getSelection()
   if (!sel?.rangeCount || !sel.focusNode || !within.contains(sel.focusNode)) return null
   const range = sel.getRangeAt(0).cloneRange()

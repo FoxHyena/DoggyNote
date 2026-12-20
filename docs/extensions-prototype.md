@@ -9,6 +9,7 @@ Nothing here reaches users. The test pages are served, and the `extension` card 
 - `ExtensionCard.tsx` loads the page in `<iframe sandbox="allow-scripts">`, so it has an origin of its own: no cookies, storage or access to the app.
 - The page talks to its card over a `MessagePort`. It gets the theme and its own data. It can write (32 KB at most) only while the person is using the card.
 - Double-click or double-tap to use it; Escape or a press on the board to leave. One session of use is one undo step.
+- While one is in use, the others don't run (see 5 below).
 - A cap on live frames (`claimFrame`). Cards over the cap show their text summary. The one being used always runs.
 
 ## What we learned
@@ -18,10 +19,14 @@ Nothing here reaches users. The test pages are served, and the `extension` card 
    Trusted Types (`require-trusted-types-for 'script'; trusted-types 'none'`) closed that route in the versions tested. It also forbids `innerHTML` in extensions.
    - It doesn't cover markup in the page's own HTML. So a package should be **one script file that our page loads**, not an HTML file.
    - A browser without Trusted Types keeps the gap, so admin review of uploads still matters.
-   - DNS lookups (`dns-prefetch`) weren't tested.
 3. **The app's own CSP has a job too.** The frame can navigate itself, carrying data in the address. The site's `_headers` (and `frame-src` in the Mac app) is what stops that; Vite's preview server has no such headers, and there it got out.
 4. **In the Mac app the frame can post to Tauri's native message handler.** Tauri refused the call, because the frame doesn't have the app's invoke key. Keep a test for this when Tauri is upgraded.
    Everything else in the hostile page was blocked there too, in a release build: cookies, storage, the app's page, network requests, popups, and navigating away with data in the address.
+5. **An idle page could read what you type elsewhere.** `inert` doesn't stop it calling `focus()`. In Chromium a hostile idle card caught text typed into an ordinary note; in iOS Safari it caught text typed into another extension. Headless WebKit showed neither. Two rules close it in what we tested:
+   - While an extension is in use, the others are unloaded. Focus moving from one frame to another is invisible to the app, so it can't be caught any other way.
+   - An extension that takes focus while idle is stopped until reload, and the keyboard goes back where it was. This reacts after the fact, so a key could still slip through; none did in the tests.
+   - The stricter choice is to run a page only while it's in use and show its summary otherwise. Idle cards then couldn't show anything live. Worth deciding in step 2.
+6. **The board can't see a text cursor inside a frame**, so on a phone the keyboard covered the field being typed in. The page now reports where its field is, limited to its own card, and the board pans to it. That belongs in the starter kit.
 
 ## Speed
 
@@ -44,10 +49,13 @@ The Mac app (release build, real 1400×900 window, the same 32 cards) held 60 fr
 | 16 | 18 / 18 | 19 |
 | 32 | 18 / 18 | 21 |
 
-Memory wasn't measured there. These pages are small and idle; a busy extension costs more. Memory is the limit before frame time. The cap is 8 for now.
+Memory there, for all the app's processes together (window in the background): 137 MB with 1 live frame, 141 MB with 8, 148 MB with 16, 160 MB with 32.
+
+These pages are small and idle; a busy extension costs more. Memory is the limit before frame time. The cap is 8 for now.
 
 ## Not checked yet
 
-- Real iPhones and Android phones (only Playwright's phone profiles).
-- Typing in an extension with the phone's keyboard open.
-- Memory in the Mac app.
+- A physical iPhone. The iOS 27.3 simulator (Safari, real touch and on-screen keyboard) was used for tapping, typing and keyboard theft.
+- Android, beyond Playwright's Pixel profile.
+- Keyboard theft in the Mac app's own window.
+- DNS lookups as a way out. The test couldn't see lookups even from the app's own page, so it showed nothing either way.

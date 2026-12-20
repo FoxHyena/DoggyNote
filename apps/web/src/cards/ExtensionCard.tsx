@@ -1,11 +1,13 @@
-import { Show, createEffect, on, onCleanup } from 'solid-js'
+import { Show, createEffect, createMemo, on, onCleanup } from 'solid-js'
 import type { Card } from '@doggynote/core'
 import { surfaces } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
 import { API_BASE } from '../state/api.ts'
-import { camera, endEdit } from '../state/ui.ts'
-import { claimFrame, type ExtensionContent } from '../state/extensionFrames.ts'
+import { camera, editingId, endEdit } from '../state/ui.ts'
+import { touch } from '../state/device.ts'
+import { claimFrame, isExtensionCard, isStopped, stopExtension, type ExtensionContent } from '../state/extensionFrames.ts'
 import { theme } from '../theme.ts'
+import { revealEditCaret } from '../canvas/Canvas.tsx'
 import './extension.css'
 
 // PROTOTYPE (docs/extensions-prototype.md). The frame is untrusted: it gets this card's
@@ -17,16 +19,20 @@ const MAX_DATA = 32 * 1024
 export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolean; readOnly: boolean }) {
   const id = props.card.id
   const content = () => (props.card.content ?? {}) as unknown as ExtensionContent
-  const summary = () => (typeof content().summary === 'string' && content().summary) || 'Extension'
+  const name = () => String(content().extension)
+  const halted = () => isStopped(name())
+  const summary = () => halted() ? 'Stopped: this extension tried to take over the keyboard. Reload to run it again.' : (typeof content().summary === 'string' && content().summary) || 'Extension'
   const height = () => Math.max(60, Math.min(800, Number(content().height) || 160))
   const active = () => props.editing && !props.readOnly
-  const src = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(String(content().extension))}${typeof content().query === 'string' ? `?${content().query}` : ''}`
+  // The app can't see focus move from one frame to another, so no other page runs while one is in use.
+  const paused = createMemo(() => editingId() !== id && isExtensionCard(doc.getCard(editingId())))
+  const src = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(name())}${typeof content().query === 'string' ? `?${content().query}` : ''}`
   const slot = claimFrame()
   onCleanup(slot.release)
-  createEffect(() => { if (active()) slot.now() })
+  createEffect(() => { if (halted()) slot.release(); else if (active()) slot.now() })
 
   return <div class="ext-card" data-testid="extension-card" style={{ height: `${height()}px` }}>
-    <Show when={slot.granted() && !props.lod} fallback={<p class="ext-summary" data-testid="extension-summary">{summary()}</p>}>
+    <Show when={slot.granted() && !props.lod && !halted() && !paused()} fallback={<p class="ext-summary" data-testid="extension-summary">{summary()}</p>}>
       <Frame />
       {/* WebKit sends touches into a frame even when it's inert with pointer-events: none. */}
       <Show when={!active()}><div class="ext-cover" /></Show>
@@ -40,7 +46,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
 
     function receive(message: unknown) {
       if (!message || typeof message !== 'object') return
-      const m = message as { type?: unknown; data?: unknown; summary?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown }
+      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown }
       if (m.type === 'probe') { frame.dataset.probe = JSON.stringify(m.results); return }
       if (!active()) return
       if (m.type === 'exit') {
@@ -49,6 +55,11 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       } else if (m.type === 'set' && m.data && typeof m.data === 'object' && !Array.isArray(m.data) && JSON.stringify(m.data).length <= MAX_DATA) {
         const next = { ...content(), data: m.data as Record<string, unknown>, ...(typeof m.summary === 'string' && { summary: m.summary.slice(0, 200) }) }
         doc.transient(id, { content: next } as unknown as Partial<Card>)
+      } else if (m.type === 'field') {
+        // For caretRect in Canvas.tsx. Kept inside the card, so a page can't pan the board somewhere else.
+        const inside = (n: number) => Math.max(0, Math.min(height(), n))
+        if (Number.isFinite(m.top) && Number.isFinite(m.bottom)) { frame.dataset.field = `${inside(m.top as number)} ${inside(m.bottom as number)}`; revealEditCaret() }
+        else delete frame.dataset.field
       } else if (m.type === 'zoom' && [m.dy, m.x, m.y].every(Number.isFinite)) {
         const box = frame.getBoundingClientRect(), z = camera().zoom
         frame.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: m.dy as number, clientX: box.left + (m.x as number) * z, clientY: box.top + (m.y as number) * z }))
@@ -73,7 +84,15 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
     createEffect(on(active, (now) => {
       send({ active: now })
       if (now) queueMicrotask(() => frame.focus({ preventScroll: true }))
+      // Leaving: hand focus back ourselves, so only a page that takes it again is caught below.
+      // (On touch the board would show a focus ring, so just let go.)
+      else if (document.activeElement === frame) touch() ? frame.blur() : document.querySelector<HTMLElement>('.viewport')?.focus({ preventScroll: true })
     }))
+
+    // Focus moving into a frame blurs our window.
+    const guard = () => { if (!active() && document.activeElement === frame) stopExtension(name()) }
+    window.addEventListener('blur', guard)
+    onCleanup(() => window.removeEventListener('blur', guard))
 
     // `inert` also stops the page inside from taking keyboard focus while you type elsewhere.
     return <iframe ref={frame} src={src()} title={summary()} sandbox="allow-scripts" allow="" referrerpolicy="no-referrer" inert={!active()} data-testid="extension-frame" />

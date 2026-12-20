@@ -88,11 +88,6 @@ for (const [where, base] of [['preview build', ''], ['site headers', `http://loc
     const r = JSON.parse((await el.getAttribute('data-probe'))!) as Record<string, string>
     console.log(where, test.info().project.name, JSON.stringify(r))
     for (const k of ['cookie', 'storage', 'parentDom', 'topNavigate', 'apiFetch', 'outsideFetch', 'outsideImage', 'popup']) expect.soft(r[k], k).toMatch(/^blocked/)
-    // Typing on the board never lands in the frame, however often it grabs focus.
-    await page.waitForTimeout(400)
-    await page.keyboard.type('secret')
-    await page.waitForTimeout(300)
-    expect((JSON.parse((await el.getAttribute('data-probe'))!) as Record<string, string>).stolenKeys).toBeUndefined()
     // Its write while nobody was using the card was refused.
     expect(await page.evaluate(async (id) => {
       const res = await fetch('/api/sync', { headers: { 'x-doggynote-protocol': '4' } })
@@ -102,6 +97,47 @@ for (const [where, base] of [['preview build', ''], ['site headers', `http://loc
     server.close()
     if (base) expect(outside).toEqual([])
     expect(page.url()).toContain('#/b/')
+  })
+}
+
+for (const using of ['note', 'extension'] as const) {
+  test(`an idle page that grabs the keyboard is stopped: typing in a ${using}`, async ({ page }) => {
+    let caught = '', grabbing = false
+    page.on('console', (m) => { if (m.text().startsWith('STOLEN ')) caught = m.text().slice(7); if (m.text() === 'GRABBING') grabbing = true })
+    // The probe spends about 3 seconds on its other attempts first.
+    await seedCards(page, [
+      { type: 'extension', x: 40, y: 40, w: 300, content: { extension: 'probe', query: 'grab=4000' } },
+      { type: 'extension', x: 40, y: 240, w: 300, content: { extension: 'counter' } },
+      { type: 'note', x: 400, y: 40, w: 280, content: { md: 'hello' } },
+    ] as never)
+    const name = page.frameLocator('[src$=counter]').getByLabel('Name')
+    await expect(page.locator('[data-testid=extension-frame][data-ready]')).toHaveCount(2)
+    if (using === 'note') {
+      await page.getByText('hello').dblclick()
+      await page.keyboard.press('End')
+    } else {
+      await page.getByTestId('extension-card').nth(1).dblclick()
+      await name.click()
+      // Only the page in use runs, so there's nothing to grab with.
+      await expect(page.getByTestId('extension-frame')).toHaveCount(1)
+      await page.keyboard.type('secretdone', { delay: 40 })
+      await expect(name).toHaveValue('secretdone')
+      expect(caught).toBe('')
+      // It's back afterwards.
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('extension-frame')).toHaveCount(2)
+      return
+    }
+    let typed = ''
+    for (let i = 0; i < 400 && (!grabbing || i % 26); i++) { const key = String.fromCharCode(97 + (i % 26)); typed += key; await page.keyboard.press(key); await page.waitForTimeout(40) }
+    expect(grabbing).toBe(true)
+    typed += 'done'
+    await page.keyboard.type('done', { delay: 40 })
+    console.log('keyboard', test.info().project.name, 'typed', typed.length, 'caught', caught.length)
+    // A key or two can land before we notice. Never more, and typing carries on where it was.
+    expect(caught.length).toBeLessThanOrEqual(2)
+    await expect(page.locator('.cm-content')).toContainText('done')
+    await expect(page.getByText(/tried to take over the keyboard/)).toHaveCount(caught || test.info().project.name === 'chromium' ? 1 : 0)
   })
 }
 
@@ -146,6 +182,9 @@ test('only so many frames run at once; the rest show their summary', async ({ pa
   await expect(page.getByTestId('extension-frame')).toHaveCount(2)
   await expect(page.getByTestId('extension-summary')).toHaveCount(2)
   const parked = page.getByTestId('extension-card').filter({ has: page.getByTestId('extension-summary') }).first()
+  // The one being used always runs, and the others make way while it does.
   await parked.dblclick()
-  await expect(page.getByTestId('extension-summary')).toHaveCount(1)
+  await expect(page.getByTestId('extension-frame')).toHaveCount(1)
+  await expect(page.getByTestId('extension-frame')).not.toHaveAttribute('inert', '')
+  await expect(page.getByTestId('extension-summary')).toHaveCount(3)
 })
