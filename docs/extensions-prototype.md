@@ -37,12 +37,24 @@ For running timers and notifications, an extension on a board can ask to run in 
 - **DoggyNote does the visible part.** The extension says "a timer started at 14:05" or "notify at 15:00"; the app draws the running time and shows the notification. The worker can't show one itself.
 - **It can't change shared data.** Several people may be running the same code at once, so each change would be made several times.
 - **DoggyNote open on another board:** the worker keeps running. macOS paused the test app's page while its window was covered. Tauri's `backgroundThrottling: "disabled"` should prevent that on macOS 14 and later, but it's untested, and so is its battery cost. Phones will still pause it.
-- **DoggyNote closed:** no extension code can run on that device. The server keeps the times the extension already asked for and sends the notification itself. It never runs extension code: that would mean running other people's code on our server, for a job a saved time can do.
+- **DoggyNote closed:** no extension code can run on that device. The server keeps the times the extension already asked for and sends the notification itself. It doesn't run extension code for this, because a saved time does the job. Running code there is a separate, later option (below).
   - Phones and browsers can get these by web push (on iPhone, only once DoggyNote is on the Home Screen). None of this exists yet.
   - The Mac app quits when its window closes, so it would miss them. It would have to stay running in the menu bar, or use Apple's push service.
 - **One notification per person.** The same person may have DoggyNote open on several devices, so the server decides who has been told.
 
 This joins background running to the reminders step: they need the same saved times and the same notifications.
+
+## Running on the server (proposed, not agreed)
+
+Saved times cover "notify me at 15:00" and running timers. They can't cover an extension that has to make a decision while everyone's app is closed, such as checking several entries before choosing whom to notify. For those, an extension could include a server part, run in Cloudflare's [Dynamic Workers](https://developers.cloudflare.com/dynamic-workers/). This changes the earlier decision that the server never runs extension code, so it needs the maintainer's agreement. Nothing here has been tried yet.
+
+- **An admin approves one exact version.** The server saves that code's fingerprint (SHA-256) and runs nothing else. Any change needs a new approval.
+- **Approval, not signing, for now.** A signature proves who made the code and that it hasn't changed; it doesn't prove it's safe. It becomes useful if extensions are shared between DoggyNote servers.
+- **It gets almost nothing.** No internet (`globalOutbound: null`), no database, storage or secrets, a short CPU limit, and a time limit kept by our own code. It's handed only its own extension's data on that board.
+- **It can only ask.** It returns "notify this person, with this text". DoggyNote checks that the person approved the extension and can still open the board, limits how often, and sends the notification.
+- **Cost:** Dynamic Workers need Cloudflare's [paid Workers plan](https://developers.cloudflare.com/dynamic-workers/pricing/). DoggyNote runs on the free tier today.
+
+Saved times and push come first; they're needed either way.
 
 ## Speed
 
