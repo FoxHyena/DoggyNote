@@ -25,8 +25,18 @@ Nothing here reaches users. The test pages are served, and the `extension` card 
 5. **An idle page could read what you type elsewhere.** `inert` doesn't stop it calling `focus()`. In Chromium a hostile idle card caught text typed into an ordinary note; in iOS Safari it caught text typed into another extension. Headless WebKit showed neither. Two rules close it in what we tested:
    - While an extension is in use, the others are unloaded. Focus moving from one frame to another is invisible to the app, so it can't be caught any other way.
    - An extension that takes focus while idle is stopped until reload, and the keyboard goes back where it was. This reacts after the fact, so a key could still slip through; none did in the tests.
-   - The stricter choice is to run a page only while it's in use and show its summary otherwise. Idle cards then couldn't show anything live. Worth deciding in step 2.
+   - Decided since: a page runs only while it's in use, and anything that must carry on runs in the background instead (below). The prototype doesn't do this yet; it still runs idle pages.
 6. **The board can't see a text cursor inside a frame**, so on a phone the keyboard covered the field being typed in. The page now reports where its field is, limited to its own card, and the board pans to it. That belongs in the starter kit.
+
+## Running in the background (decided, not built)
+
+For running timers and notifications, an extension on a board can ask to run in the background.
+
+- **Each person decides for themselves**, per board and extension, and can take it back. It runs only for people who approved it, while they have that board open. Everyone else sees the card's summary.
+- **It runs as a worker, not a page.** A worker has no page, so it can't take the keyboard. In a quick test (headless WebKit and Chromium, not in this branch), a worker inside a sandboxed frame kept its timers running and couldn't reach the network, storage, cookies or WebRTC, and typing in the app was untouched. It still needs checking in the Mac app and iOS Safari.
+- **DoggyNote does the visible part.** The extension says "a timer started at 14:05" or "notify at 15:00"; the app draws the running time and shows the notification. The worker can't show one itself.
+- **It can't change shared data.** Several people may be running the same code at once, so each change would be made several times.
+- **Paused windows are the limit.** macOS paused the test app's page while its window was covered, and phones do the same. Times are stored, so a timer is right again as soon as the window is, but a notification could be late. Nothing runs once the board is closed. On-time reminders then need the server, which is the later reminders step.
 
 ## Speed
 
