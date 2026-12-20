@@ -7,6 +7,7 @@ import { ExportButton } from './ExportMenu.tsx'
 import { BoardIconSvg, Icon } from './icons.tsx'
 import { TemplatePicker } from './TemplatePicker.tsx'
 import { canDuplicate, duplicateBoard, saveAsTemplate } from '../state/copies.ts'
+import { boardHidesDone, canHideBoardDone, toggleBoardHideDone } from '../state/todos.ts'
 import { canReadBoard } from '../state/access.ts'
 
 /** One proposal resource and export panel, shared by every board-action trigger. */
@@ -33,7 +34,7 @@ export function BoardActions(props: { boardId: string; primary?: JSX.Element }) 
     event.stopPropagation()
     if (event.key === 'Backspace' || event.key === 'Delete') event.preventDefault()
     if (event.key === 'Tab') { close(true); return }
-    const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    const items = [...menu.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')]
     const current = items.indexOf(document.activeElement as HTMLButtonElement)
     const next = event.key === 'ArrowDown' ? (current + 1) % items.length
       : event.key === 'ArrowUp' ? (current - 1 + items.length) % items.length
@@ -46,8 +47,12 @@ export function BoardActions(props: { boardId: string; primary?: JSX.Element }) 
     <button ref={more} class="icon-btn board-actions-more" data-testid="board-more" data-tooltip="More board actions" aria-label={`More board actions${proposal.pending() ? `, ${proposal.pending()} pending proposals` : ''}`} aria-haspopup="menu" aria-expanded={open()} onClick={() => { png.close(false); setOpen(!open()) }} onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); png.close(false); setOpen(true) } }}>
       <Icon name="more" /><Show when={proposal.pending() > 0}><span class="board-actions-more-badge" aria-hidden="true">{proposal.pending()}</span></Show>
     </button>
-    <Show when={open()}><div ref={(el) => { menu = el; queueMicrotask(() => menu.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()) }} class="menu nav-menu board-actions-menu" role="menu" aria-label="Board actions" data-testid="board-actions-menu" onKeyDown={menuKeys}><SheetGrip onDismiss={() => close(true)} />
+    <Show when={open()}><div ref={(el) => { menu = el; queueMicrotask(() => menu.querySelector<HTMLButtonElement>('[role^="menuitem"]')?.focus()) }} class="menu nav-menu board-actions-menu" role="menu" aria-label="Board actions" data-testid="board-actions-menu" onKeyDown={menuKeys}><SheetGrip onDismiss={() => close(true)} />
       <div class="nav-menu-head sheet-only" aria-hidden="true"><strong>This board</strong></div>
+      <Show when={canHideBoardDone(props.boardId)}>
+        <button class="menu-item nav-menu-row" role="menuitemcheckbox" aria-checked={boardHidesDone(props.boardId)} data-testid="board-hide-done" onClick={() => { close(true); toggleBoardHideDone(props.boardId) }}><Icon size={18} name="todo" /><span class="nav-menu-label">Fold away done tasks</span><Show when={boardHidesDone(props.boardId)}><span class="nav-menu-meta" aria-hidden="true"><Icon size={16} name="check" /></span></Show></button>
+        <div class="menu-sep" role="separator" />
+      </Show>
       <Show when={canCopy()}>
         <Show when={canDuplicate(props.boardId)}>
           <button class="menu-item nav-menu-row" role="menuitem" data-testid="duplicate-board" onClick={() => { close(); duplicateBoard(props.boardId) }}><Icon size={18} name="duplicate" /><span class="nav-menu-label">Duplicate board</span></button>

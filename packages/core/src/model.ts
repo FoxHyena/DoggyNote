@@ -153,6 +153,8 @@ export type Board = Base & {
   title: string
   icon: BoardIcon
   color: CardColor
+  /** Folds done tasks away in every to-do list on this board, whatever each list's own `hideDone` says. */
+  hideDone?: boolean
 }
 
 export type Connection = Base & {

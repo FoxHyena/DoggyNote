@@ -84,3 +84,16 @@ test('list options open as a sheet from the selection bar', async ({ page }) => 
   await page.getByTestId('todo-hide-done').tap()
   await expect(page.getByTestId('todo-hide-done')).toHaveAttribute('aria-checked', 'true')
 })
+
+test('the board sheet folds done tasks away in every list', async ({ page }) => {
+  await tapGutter(page, 'Vacuum')
+  await expect.poll(() => texts(page)).toEqual(['Dishes', 'Laundry', 'Bins', 'Vacuum'])
+  await tapOn(page, page.getByTestId('board-more'))
+  const row = page.getByTestId('board-hide-done')
+  await expect(row).toBeVisible()
+  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await tapOn(page, row)
+  await expect(page.getByTestId('board-actions-menu')).toHaveCount(0)
+  await expect.poll(() => texts(page)).toEqual(['Dishes', 'Laundry', 'Bins'])
+  await expect(page.getByTestId('todo-done-toggle')).toHaveText('1 done')
+})

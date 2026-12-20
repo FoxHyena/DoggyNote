@@ -1,7 +1,7 @@
 import { createSignal } from 'solid-js'
 import { sameOrder, settleItems, type Card, type Id } from '@doggynote/core'
 import * as doc from './doc.ts'
-import { editingId } from './ui.ts'
+import { editingId, endEdit } from './ui.ts'
 
 // Ticked tasks sink below the open ones a beat after the tick, so a misclick can
 // be unticked in place and a run of quick ticks doesn't shuffle rows under the
@@ -18,6 +18,33 @@ export function noteTick(cardId: Id, itemId: Id) {
   setRecent((m) => new Map(m).set(cardId, new Set(m.get(cardId)).add(itemId)))
 }
 const forget = (cardId: Id) => setRecent((m) => { const n = new Map(m); n.delete(cardId); return n })
+
+/** The whole board folds done tasks away. Synced and unchecked, so only a real `true` counts. */
+export const boardHidesDone = (boardId: Id) => doc.getBoard(boardId)?.hideDone === true
+export const hidesDone = (c: Card<'todo'>) => !!c.content.hideDone || boardHidesDone(c.boardId)
+
+/** Lists whose folded done tasks are open on this device (not synced). */
+const [expanded, setExpanded] = createSignal(new Set<Id>())
+export const doneExpanded = (id: Id) => expanded().has(id)
+export const toggleDoneExpanded = (id: Id) => setExpanded((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n })
+
+const todoLists = (boardId: Id) => doc.cardsOn(boardId).filter((c): c is Card<'todo'> => c.type === 'todo')
+/** Worth offering: there is something to fold away, or it is already on and can be turned off. */
+export const canHideBoardDone = (boardId: Id) => doc.canWriteObject(doc.getBoard(boardId)) &&
+  (boardHidesDone(boardId) || todoLists(boardId).some((c) => Array.isArray(c.content?.items) && c.content.items.some((i) => i?.done)))
+
+/** One undo step for everyone on the board. Lists left open here fold too, so the switch always shows. */
+export function toggleBoardHideDone(boardId: Id) {
+  const hideDone = !boardHidesDone(boardId)
+  // Finish typing first, so the list being edited folds at once and ⌘Z undoes the switch.
+  const editing = editingId()
+  if (editing && doc.getCard(editing)?.type === 'todo') endEdit()
+  if (hideDone) {
+    const ids = new Set(todoLists(boardId).map((c) => c.id))
+    setExpanded((s) => new Set([...s].filter((id) => !ids.has(id))))
+  }
+  doc.update({ [boardId]: { hideDone } })
+}
 
 export const sortsDone = (c: Card<'todo'>) => c.content.sortDone !== false
 
