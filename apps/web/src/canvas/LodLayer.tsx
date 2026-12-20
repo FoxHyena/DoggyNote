@@ -8,6 +8,7 @@ import * as doc from '../state/doc.ts'
 import { boardId, camera, selection, viewport } from '../state/ui.ts'
 import { columnChildren } from '../state/actions.ts'
 import { columnCollapsed, hiddenByColumn } from '../state/columns.ts'
+import { foldsWatched } from '../state/todos.ts'
 import { assetUrl } from '../state/api.ts'
 import { acquireUrl, releaseUrl } from '../state/assets.ts'
 import { acquireStickerOutline } from '../state/stickerOutline.ts'
@@ -360,6 +361,7 @@ export function LodLayer() {
         }
         let cy = y + (COLUMN_HEADER + COLUMN_INSET - 1) * z
         for (const k of columnChildren(c.id)) {
+          if (foldsWatched(k)) continue
           const kh = cardHeight(k) * z
           drawCard(k, x + (COLUMN_INSET + 1) * z, cy, w - (COLUMN_INSET + 1) * 2 * z, kh)
           cy += kh + COLUMN_INSET * z

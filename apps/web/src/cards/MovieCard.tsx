@@ -6,7 +6,7 @@ import { ApiError } from '../state/api.ts'
 import { acquireUrl, releaseUrl, type AssetSize } from '../state/assets.ts'
 import { beginEdit, camera, editIsNewCard, endEdit, onEndEdit } from '../state/ui.ts'
 import { exportScale, exporting } from '../state/export.ts'
-import { clock } from '../state/todos.ts'
+import { clock, noteWatched } from '../state/todos.ts'
 import { resolveMovie, searchMovies, type SearchHit } from '../state/movies.ts'
 import { Icon } from '../ui/icons.tsx'
 import type { CardProps } from '../canvas/CardView.tsx'
@@ -201,6 +201,7 @@ export function MovieCard(props: CardProps<'movie'>) {
   })
   const toggleWatched = () => {
     const watched = !c().watched
+    if (watched) noteWatched(id)
     doc.update({ [id]: { content: { ...c(), watched, watchedAt: watched ? Date.now() : null } } as Partial<Card> })
   }
   const toggleDetails = () => {

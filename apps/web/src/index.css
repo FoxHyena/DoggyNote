@@ -1333,6 +1333,25 @@ html[data-input="mouse"] .link-title:hover {
   border-radius: 6px;
 }
 
+/* Watched films and shows folded away (board menu → Fold away done tasks). Same look as a list's "3 done" row. */
+.column-watched-toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dn-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+html[data-input='mouse'] .column-watched-toggle:hover { background: var(--dn-card-hover); }
+.column-watched-toggle:focus-visible { outline: 2px solid var(--dn-selection); outline-offset: -2px; }
+.column-watched-toggle[aria-expanded='true'] .column-watched-chevron { transform: rotate(180deg); }
+
 .drop-line {
   height: 3px;
   margin: -5px 0 -2px;

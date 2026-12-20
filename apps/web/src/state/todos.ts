@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js'
-import { sameOrder, settleItems, type Card, type Id } from '@doggynote/core'
+import { columnMembers, sameOrder, settleItems, type Card, type Id } from '@doggynote/core'
 import * as doc from './doc.ts'
 import { editingId, endEdit } from './ui.ts'
 
@@ -29,9 +29,27 @@ export const doneExpanded = (id: Id) => expanded().has(id)
 export const toggleDoneExpanded = (id: Id) => setExpanded((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n })
 
 const todoLists = (boardId: Id) => doc.cardsOn(boardId).filter((c): c is Card<'todo'> => c.type === 'todo')
+
+// Watched films and shows in a column fold into a "3 watched" row at its foot, the
+// way done tasks fold in a list. Loose cards on the board stay put: hiding them would
+// leave holes. Opening the row is per device, keyed by the column (`doneExpanded`).
+const isWatched = (c: Card) => c.type === 'movie' && (c as Card<'movie'>).content?.watched === true
+const [justWatched, setJustWatched] = createSignal(new Set<Id>())
+/** Just marked watched: stays in view for a beat, so it doesn't vanish under the pointer. */
+export function noteWatched(id: Id) {
+  setJustWatched((s) => new Set(s).add(id))
+  setTimeout(() => setJustWatched((s) => { const n = new Set(s); n.delete(id); return n }), SETTLE_MS)
+}
+/** A watched card folded away inside its column. */
+export const foldsWatched = (c: Card) => !!c.columnId && isWatched(c) && boardHidesDone(c.boardId) && !doneExpanded(c.columnId) && !justWatched().has(c.id)
+/** How many watched cards the column's fold row counts; 0 when the board doesn't fold. */
+export const watchedInColumn = (col: Card) => boardHidesDone(col.boardId) ? columnMembers(col, doc.cardsOn(col.boardId)).filter(isWatched).length : 0
+const columnsWithWatched = (boardId: Id) => new Set(doc.cardsOn(boardId).filter((c) => c.columnId && isWatched(c)).map((c) => c.columnId!))
+
 /** Worth offering: there is something to fold away, or it is already on and can be turned off. */
 export const canHideBoardDone = (boardId: Id) => doc.canWriteObject(doc.getBoard(boardId)) &&
-  (boardHidesDone(boardId) || todoLists(boardId).some((c) => Array.isArray(c.content?.items) && c.content.items.some((i) => i?.done)))
+  (boardHidesDone(boardId) || columnsWithWatched(boardId).size > 0 ||
+    todoLists(boardId).some((c) => Array.isArray(c.content?.items) && c.content.items.some((i) => i?.done)))
 
 /** One undo step for everyone on the board. Lists left open here fold too, so the switch always shows. */
 export function toggleBoardHideDone(boardId: Id) {
@@ -40,7 +58,7 @@ export function toggleBoardHideDone(boardId: Id) {
   const editing = editingId()
   if (editing && doc.getCard(editing)?.type === 'todo') endEdit()
   if (hideDone) {
-    const ids = new Set(todoLists(boardId).map((c) => c.id))
+    const ids = new Set([...todoLists(boardId).map((c) => c.id), ...columnsWithWatched(boardId)])
     setExpanded((s) => new Set([...s].filter((id) => !ids.has(id))))
   }
   doc.update({ [boardId]: { hideDone } })
