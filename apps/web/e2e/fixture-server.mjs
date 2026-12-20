@@ -24,9 +24,11 @@ function solidPng([r, g, b], w = 16, h = 16) {
 }
 
 const convention = { id: 'good-dog-2027', name: 'Good Dog 2027', startDate: '2027-02-24', endDate: '2027-02-28', venue: 'Pack Hall', url: 'https://example.org/' }
+const canceled = { id: 'howl-con-2027', name: 'Howl Con 2027', startDate: '2027-06-05', endDate: '2027-06-06', venue: 'Den Centre', address: '1 Bark Street, Dogtown', canceled: true }
 const PAGES = {
-  '/conventions/current.jsonl': JSON.stringify(convention) + '\n',
+  '/conventions/current.jsonl': JSON.stringify(convention) + '\n' + JSON.stringify(canceled) + '\n',
   '/conventions/events/good-dog-2027.json': JSON.stringify(convention),
+  '/conventions/events/howl-con-2027.json': JSON.stringify(canceled),
   '/og.html': `<!doctype html><html><head>
     <title>Fallback title</title>
     <meta property="og:title" content="Good Boy Supplies &amp; Treats">

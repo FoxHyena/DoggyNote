@@ -36,7 +36,11 @@ export type CardContent = {
    * folds done tasks into a "3 done" row.
    */
   todo: { title: string; items: TodoItem[]; sortDone?: boolean; hideDone?: boolean }
-  board: { boardId: Id }
+  /**
+   * A board tile. A convention board also keeps its cons.fyi page (`conventionUrl`) and the
+   * last details seen there (`edition`, `checkedAt`), shown on the tile. Older apps ignore them.
+   */
+  board: { boardId: Id; conventionUrl?: string; edition?: import('./smartCard.ts').ConventionEdition; checkedAt?: number }
   /** `sizes` lists stored renditions; images from before the 640 px tier have none (thumb/medium/full). */
   image: { assetId: Id; width: number; height: number; caption?: string; sizes?: ('thumb' | 'small' | 'medium' | 'full')[]; source?: import('./clipper.ts').ImageSource }
   link: { url: string; edition?: import('./smartCard.ts').ConventionEdition; checkedAt?: number; title?: string; description?: string; image?: string; siteName?: string; status?: 'pending' | 'ok' | 'error' }
