@@ -32,11 +32,17 @@ Nothing here reaches users. The test pages are served, and the `extension` card 
 
 For running timers and notifications, an extension on a board can ask to run in the background.
 
-- **Each person decides for themselves**, per board and extension, and can take it back. It runs only for people who approved it, while they have that board open. Everyone else sees the card's summary.
+- **Each person decides for themselves**, per board and extension, and can take it back. It runs only for people who approved it, whether or not that board is open. Everyone else sees the card's summary. It stops when someone loses access to the board, or the extension is removed or switched off.
 - **It runs as a worker, not a page.** A worker has no page, so it can't take the keyboard. In a quick test (headless WebKit and Chromium, not in this branch), a worker inside a sandboxed frame kept its timers running and couldn't reach the network, storage, cookies or WebRTC, and typing in the app was untouched. It still needs checking in the Mac app and iOS Safari.
 - **DoggyNote does the visible part.** The extension says "a timer started at 14:05" or "notify at 15:00"; the app draws the running time and shows the notification. The worker can't show one itself.
 - **It can't change shared data.** Several people may be running the same code at once, so each change would be made several times.
-- **Paused windows are the limit.** macOS paused the test app's page while its window was covered, and phones do the same. Times are stored, so a timer is right again as soon as the window is, but a notification could be late. Nothing runs once the board is closed. On-time reminders then need the server, which is the later reminders step.
+- **DoggyNote open on another board:** the worker keeps running. macOS paused the test app's page while its window was covered. Tauri's `backgroundThrottling: "disabled"` should prevent that on macOS 14 and later, but it's untested, and so is its battery cost. Phones will still pause it.
+- **DoggyNote closed:** no extension code can run on that device. The server keeps the times the extension already asked for and sends the notification itself. It never runs extension code: that would mean running other people's code on our server, for a job a saved time can do.
+  - Phones and browsers can get these by web push (on iPhone, only once DoggyNote is on the Home Screen). None of this exists yet.
+  - The Mac app quits when its window closes, so it would miss them. It would have to stay running in the menu bar, or use Apple's push service.
+- **One notification per person.** The same person may have DoggyNote open on several devices, so the server decides who has been told.
+
+This joins background running to the reminders step: they need the same saved times and the same notifications.
 
 ## Speed
 
