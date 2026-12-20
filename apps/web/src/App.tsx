@@ -41,6 +41,7 @@ import { captureLaunch, takeLaunch } from './state/launch.ts'
 import { addText } from './canvas/paste.ts'
 import { showToast } from './state/toast.ts'
 import { startUpdateChecks } from './state/updates.ts'
+import { startPush } from './state/push.ts'
 import { paletteOpen, setPaletteOpen } from './state/ui.ts'
 import { Icon } from './ui/icons.tsx'
 import { Signup } from './ui/Signup.tsx'
@@ -106,6 +107,7 @@ function EditorApp() {
       // Permissions and the personal home are established before showing cached content.
       await ready
       void startChatRuntime().catch(() => {})
+      void startPush().catch(() => {})
       doc.setWriteGuard((object) => canEditBoard(object.kind === 'board' ? object.id : object.boardId))
       if (!location.hash && boardId() === 'home' && !rememberedBoard()) openBoard(homeBoardId())
       // The remembered board may have been deleted. Only decide once the first
