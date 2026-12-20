@@ -35,10 +35,19 @@ Nothing here reaches users. The test pages are served, and the `extension` card 
 | 16 | 17 / 19 | 16.7 / 16.7 | 696 MB |
 | 32 | 18 / 22 | 16.7 / 16.7 | 740 MB |
 
-These pages are small and idle; a busy extension costs more. Memory is the limit before frame time. The cap is 8 for now.
+The Mac app (release build, real 1400×900 window, the same 32 cards) held 60 frames a second at every level:
+
+| Live frames | Pan / zoom | Slowest frame |
+|---|---|---|
+| 2 | 17 / 17 | 18 |
+| 8 | 17 / 18 | 18 |
+| 16 | 18 / 18 | 19 |
+| 32 | 18 / 18 | 21 |
+
+Memory wasn't measured there. These pages are small and idle; a busy extension costs more. Memory is the limit before frame time. The cap is 8 for now.
 
 ## Not checked yet
 
 - Real iPhones and Android phones (only Playwright's phone profiles).
 - Typing in an extension with the phone's keyboard open.
-- Frame speed in the Mac app.
+- Memory in the Mac app.
