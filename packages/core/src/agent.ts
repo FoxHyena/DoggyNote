@@ -77,7 +77,7 @@ const tableContent = z.strictObject({
 export const agentObjectSchema = z.discriminatedUnion('kind', [
   stickerObjectSchema,
   strokeObjectSchema,
-  z.strictObject({ ...common, kind: z.literal('board'), parentId: id.nullable(), title: z.string().max(200), icon: z.enum(['paw', 'bone', 'ball', 'collar', 'kennel', 'bowl', 'star', 'heart']), color }),
+  z.strictObject({ ...common, kind: z.literal('board'), parentId: id.nullable(), title: z.string().max(200), icon: z.enum(['paw', 'bone', 'ball', 'collar', 'kennel', 'bowl', 'star', 'heart']), color, hideDone: z.boolean().optional() }),
   z.discriminatedUnion('type', [
     z.strictObject({ ...card, type: z.literal('note'), content: z.strictObject({ md: text }) }),
     z.strictObject({ ...card, type: z.literal('todo'), planning: z.record(id, z.strictObject({ due: z.string().refine(calendarDay).optional(), scheduled: z.string().refine(calendarDay).optional(), flagged: z.boolean().optional() })).optional(), content: z.strictObject({ title: z.string().max(1000), items: z.array(z.strictObject({ id, text: z.string().max(10_000), done: z.boolean(), doneAt: stamp.nullable().optional() })).max(1000), sortDone: z.boolean().optional(), hideDone: z.boolean().optional() }) }),

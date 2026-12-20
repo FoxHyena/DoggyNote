@@ -46,6 +46,13 @@ it('round-trips to-do lists with done times and list options', () => {
   expect(agentObjectSchema.safeParse({ ...todo, content: { ...todo.content, items: [{ id: 'a', text: 'Walk', done: true, doneAt: 'yesterday' }] } }).success).toBe(false)
 })
 
+it('round-trips a board that folds done tasks away', () => {
+  const board = { id: 'board-1', kind: 'board', parentId: 'home', title: 'House', icon: 'paw', color: 'gold', createdAt: 1 }
+  expect(agentObjectSchema.safeParse(board).success).toBe(true)
+  expect(agentObjectSchema.safeParse({ ...board, hideDone: true }).success).toBe(true)
+  expect(agentObjectSchema.safeParse({ ...board, hideDone: 'yes' }).success).toBe(false)
+})
+
 it('takes movie cards that name their title, with or without fetched details', () => {
   const card = { id: 'film-1', kind: 'card', type: 'movie', boardId: 'board-1', x: 0, y: 0, w: 300, h: 162, z: 1, color: 'none', createdAt: 1 }
   expect(agentObjectSchema.safeParse({ ...card, content: { kind: 'movie', tmdbId: 157336, title: 'Interstellar', status: 'pending' } }).success).toBe(true)

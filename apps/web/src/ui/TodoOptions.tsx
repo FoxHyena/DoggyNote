@@ -2,6 +2,7 @@ import { Show } from 'solid-js'
 import { clearDone, removedTaskFields, settleItems, type Card } from '@doggynote/core'
 import * as doc from '../state/doc.ts'
 import { showToast } from '../state/toast.ts'
+import { boardHidesDone, hidesDone } from '../state/todos.ts'
 import { editingId, endEdit } from '../state/ui.ts'
 import { BarMenu } from './BarMenu.tsx'
 import { Icon } from './icons.tsx'
@@ -41,8 +42,8 @@ export function TodoMenuItems(props: { card: Card<'todo'>; close: () => void }) 
             {check(sorting())}
             Sort done to the bottom
           </button>
-          <button class="menu-item" role="menuitemcheckbox" aria-checked={!!content().hideDone} data-testid="todo-hide-done" onClick={() => set({ hideDone: !content().hideDone }, true)}>
-            {check(!!content().hideDone)}
+          <button class="menu-item" role="menuitemcheckbox" aria-checked={hidesDone(props.card)} disabled={boardHidesDone(props.card.boardId)} title={boardHidesDone(props.card.boardId) ? 'Done tasks are folded away on the whole board' : undefined} data-testid="todo-hide-done" onClick={() => set({ hideDone: !content().hideDone }, true)}>
+            {check(hidesDone(props.card))}
             Fold away done tasks
           </button>
           <div class="menu-sep" role="separator" />
