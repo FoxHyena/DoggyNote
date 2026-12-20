@@ -1,7 +1,8 @@
-import { Show, createMemo, createSignal, onMount } from 'solid-js'
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
 import { boardConvention, type Card, type Id } from '@doggynote/core'
 import { COPY, boardDisplayTitle, cardColorVars } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
+import { assetUrl } from '../state/api.ts'
 import { refreshConvention } from '../state/conventions.ts'
 import { endEdit, onEndEdit } from '../state/ui.ts'
 import { BoardIconSvg } from '../ui/icons.tsx'
@@ -44,6 +45,20 @@ export function BoardCard(props: CardProps<'board'>) {
     catch { setStatus('Refresh unavailable. Try again later.') }
     finally { setFetching(false) }
   }
+  // The organizer's icon, fetched by the Worker when the tile was made. Synced, so checked.
+  const logo = () => {
+    const a = (props.card.content as { assetId?: unknown }).assetId
+    return convention() && typeof a === 'string' && /^[0-9a-f-]{36}$/i.test(a) ? a : null
+  }
+  const [logoSrc, setLogoSrc] = createSignal<string>()
+  createEffect(() => {
+    const id = logo()
+    setLogoSrc()
+    if (!id) return
+    let live = true
+    void assetUrl(id, 'thumb').then((url) => { if (live) setLogoSrc(url) }, () => {})
+    onCleanup(() => { live = false })
+  })
   let input!: HTMLInputElement
 
   onMount(() => {
@@ -56,8 +71,10 @@ export function BoardCard(props: CardProps<'board'>) {
 
   return (
     <div class="board-card" classList={{ 'convention-board': !!convention() }} data-open-board={props.card.content.boardId} title={props.readOnly ? 'Open board' : 'Double-click to open'}>
-      <div class="board-tile" style={{ '--tile-bg': cardColorVars(board()?.color, 'gold').bg, '--tile-fg': cardColorVars(board()?.color, 'gold').text }}>
-        <BoardIconSvg icon={board()?.icon ?? 'paw'} size={30} />
+      <div class="board-tile" classList={{ 'has-logo': !!logoSrc() }} style={{ '--tile-bg': cardColorVars(board()?.color, 'gold').bg, '--tile-fg': cardColorVars(board()?.color, 'gold').text }}>
+        <Show when={logoSrc()} fallback={<BoardIconSvg icon={board()?.icon ?? 'paw'} size={30} />}>
+          {src => <img class="board-logo" src={src()} alt="" draggable={false} decoding="async" data-testid="board-logo" onError={() => setLogoSrc()} />}
+        </Show>
       </div>
       <Show
         when={props.editing}
@@ -99,6 +116,10 @@ export function BoardCard(props: CardProps<'board'>) {
 
 type Convention = NonNullable<ReturnType<typeof boardConvention>>
 
+/** The venue on a map. Google Maps' search link opens on every device, in its app where installed. */
+const mapsLink = (venue?: string, address?: string) =>
+  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([venue, address].filter(Boolean).join(', '))}`
+
 /** Dates, venue and links for a convention board, as last seen on cons.fyi. */
 function ConventionDetails(props: { convention: Convention; name: string; readOnly: boolean; fetching: boolean; status: string; canRefresh: boolean; onRefresh: () => void }) {
   const event = () => props.convention.edition
@@ -110,7 +131,9 @@ function ConventionDetails(props: { convention: Convention; name: string; readOn
           <Show when={e().name !== props.name}><div class="convention-name">{e().name}</div></Show>
           <div class="convention-dates" data-testid="convention-dates">{e().startDate}{e().endDate !== e().startDate && ` – ${e().endDate}`}</div>
           <Show when={e().canceled}><strong class="convention-canceled">Canceled</strong></Show>
-          <Show when={e().venue || e().address}><div class="convention-venue">{[e().venue, e().address].filter(Boolean).join(' · ')}</div></Show>
+          <Show when={e().venue || e().address}>
+            <a class="convention-venue" href={mapsLink(e().venue, e().address)} target="_blank" rel="noopener noreferrer" data-nodrag data-testid="convention-venue" title={e().address ?? e().venue}>{e().venue || e().address}</a>
+          </Show>
         </>}
       </Show>
       <div class="convention-links">

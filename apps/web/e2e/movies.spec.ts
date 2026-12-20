@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { FIXTURES } from './ports.ts'
 import { MOD, clickEmpty, freshBoard, postSync, pullAllObjects, waitForSync } from './helpers.ts'
 import { boardOf, seedCards, setCamera } from './touch.ts'
 
@@ -275,7 +276,7 @@ test('the smart picker cancels cleanly and saves a convention edition offline', 
   const card = page.getByTestId('card').filter({ hasText: 'Good Dog 2027' })
   await expect(card).toContainText('Pack Hall')
   await expect(card).toContainText('2027-02-28')
-  await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveAttribute('href', 'https://example.org/')
+  await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveAttribute('href', `${FIXTURES}/con-site/`)
   await page.context().setOffline(true)
   await card.getByRole('button', { name: 'Refresh details' }).click()
   await expect(card).toContainText('Refresh unavailable')

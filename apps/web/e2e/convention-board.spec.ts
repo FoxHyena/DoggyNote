@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { FIXTURES } from './ports.ts'
 import { MOD, freshBoard, pullAllObjects, setAccountAppearance, waitForSync } from './helpers.ts'
 import { boardOf, seedCards } from './touch.ts'
 import { blur, seedConventions, tile } from './convention-fixture.ts'
@@ -41,14 +42,25 @@ test('choosing a convention makes its own board, with the details on its tile, i
   await expect(card.getByTestId('board-title')).toHaveText('Good Dog 2027')
   await expect(card.getByTestId('convention-dates')).toHaveText('2027-02-24 – 2027-02-28')
   await expect(card).toContainText('Pack Hall')
-  await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveAttribute('href', 'https://example.org/')
+  await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveAttribute('href', `${FIXTURES}/con-site/`)
   await expect(card.getByRole('link', { name: 'cons.fyi' })).toHaveAttribute('href', 'https://cons.fyi/good-dog-2027')
   await expect(card.getByRole('button', { name: 'Refresh details' })).toBeVisible()
+  // The venue opens a map at its address; the address itself isn't spelled out on the tile.
+  await expect(card.getByTestId('convention-venue')).toHaveText('Pack Hall')
+  await expect(card.getByTestId('convention-venue')).toHaveAttribute('href', `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Pack Hall, 2 Kennel Road, Dogtown')}`)
+  await expect(card).not.toContainText('Kennel Road')
+  // The organizer's app icon (64px) replaces the paw; its 16px favicon is too small to use.
+  await expect(card.getByTestId('board-logo')).toBeVisible()
+  await expect.poll(() => card.getByTestId('board-logo').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(64)
 
   const { card: saved, board } = await serverConvention(page, 'good-dog-2027', 'Good Dog 2027')
   expect(board.parentId).toBe(boardOf(page))
-  expect(saved.content).toMatchObject({ edition: { id: 'good-dog-2027', name: 'Good Dog 2027', venue: 'Pack Hall', officialUrl: 'https://example.org/' } })
+  expect(saved.content).toMatchObject({ edition: { id: 'good-dog-2027', name: 'Good Dog 2027', venue: 'Pack Hall', officialUrl: `${FIXTURES}/con-site/` } })
   expect(typeof saved.content?.checkedAt).toBe('number')
+  await expect.poll(async () => {
+    const { objects } = await pullAllObjects(page.request) as { objects: Saved[] }
+    return typeof objects.find(o => o.id === saved.id)?.content?.assetId
+  }).toBe('string')
 
   // One undo takes away both the tile and its board; redo brings both back.
   await page.keyboard.press(`${MOD}+z`)
@@ -72,9 +84,11 @@ test('a pasted link makes the board at once, and the tile fills in what cons.fyi
   const card = tile(page, 'Howl Con 2027')
   await expect(card.getByTestId('convention-dates')).toHaveText('2027-06-05 – 2027-06-06')
   await expect(card).toContainText('Canceled')
-  await expect(card).toContainText('Den Centre · 1 Bark Street, Dogtown')
-  // No organizer site listed: only the cons.fyi page.
+  await expect(card.getByTestId('convention-venue')).toHaveText('Den Centre')
+  await expect(card.getByTestId('convention-venue')).toHaveAttribute('href', /query=Den%20Centre%2C%201%20Bark%20Street%2C%20Dogtown$/)
+  // No organizer site listed: only the cons.fyi page, and no icon to fetch.
   await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveCount(0)
+  await expect(card.getByTestId('board-logo')).toHaveCount(0)
   // Named from the id while cons.fyi answered, then from the edition.
   const { card: saved } = await serverConvention(page, 'howl-con-2027', 'Howl Con 2027')
   expect(saved.content).toMatchObject({ edition: { canceled: true, address: '1 Bark Street, Dogtown' } })

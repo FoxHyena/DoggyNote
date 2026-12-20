@@ -26,10 +26,34 @@ const BOARD_TITLE_MAX = 200
  */
 export function addConvention(place: Placement, id: string, edition?: ConventionEdition, checkedAt?: number, onBoard?: Id): Id {
   if (isToybox(onBoard ?? boardId())) return createCard('link', place, { content: conventionContent(id, edition, checkedAt), edit: false, boardId: onBoard })
-  return createCard('board', place, {
+  const card = createCard('board', place, {
     edit: false, boardId: onBoard, extra: { w: CONVENTION_BOARD_WIDTH },
     board: { title: editionTitle(id, edition).slice(0, BOARD_TITLE_MAX), content: board => conventionBoardContent(board, id, edition, checkedAt) },
   })
+  // Without details the tile refreshes itself on screen, and that fetches the icon too.
+  if (edition?.officialUrl) void fetchConventionLogo(card)
+  return card
+}
+
+const logos = new Map<Id, Promise<void>>()
+/**
+ * The organizer's icon for a convention tile, copied to our storage by the Worker.
+ * Saved without an undo step, like refreshed details. Best effort: no icon keeps the paw.
+ */
+export function fetchConventionLogo(cardId: Id): Promise<void> {
+  const card = doc.getCard(cardId) as Card<'board'> | undefined
+  const con = card?.type === 'board' ? boardConvention(card.content) : null
+  if (!con || card!.content.assetId || doc.isReadOnly() || !doc.canWriteObject(card)) return Promise.resolve()
+  const running = logos.get(cardId)
+  if (running) return running
+  const work = api<{ assetId: string | null }>(`/api/conventions/${con.id}/logo`, { method: 'POST', json: {} }).then(({ assetId }) => {
+    const next = doc.getCard(cardId) as Card<'board'> | undefined
+    if (!assetId || next?.type !== 'board' || next.deletedAt || next.purged || next.content.assetId ||
+        !doc.canWriteObject(next) || boardConvention(next.content)?.id !== con.id) return
+    doc.silent({ [cardId]: { content: { ...next.content, assetId } } as Partial<Card> })
+  }).catch(() => {}).finally(() => logos.delete(cardId))
+  logos.set(cardId, work)
+  return work
 }
 
 /** The edition a link card or convention board tile stands for. */
@@ -70,6 +94,7 @@ export function refreshConvention(id: string): Promise<boolean> {
       patches[board.id] = { title: name } as Partial<Board>
     }
     doc.silent(patches)
+    if (event.officialUrl && !tile.content.assetId) void fetchConventionLogo(id)
     return true
   }).finally(() => pending.delete(key))
   pending.set(key, work)

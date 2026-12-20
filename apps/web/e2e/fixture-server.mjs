@@ -23,12 +23,21 @@ function solidPng([r, g, b], w = 16, h = 16) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
 }
 
-const convention = { id: 'good-dog-2027', name: 'Good Dog 2027', startDate: '2027-02-24', endDate: '2027-02-28', venue: 'Pack Hall', url: 'https://example.org/' }
+// The organizer's site is served here too, so the Worker's icon fetch never leaves the machine.
+const conSite = `http://localhost:${process.env.FIXTURE_PORT ?? 5180}/con-site/`
+const convention = { id: 'good-dog-2027', name: 'Good Dog 2027', startDate: '2027-02-24', endDate: '2027-02-28', venue: 'Pack Hall', address: '2 Kennel Road, Dogtown', url: conSite }
 const canceled = { id: 'howl-con-2027', name: 'Howl Con 2027', startDate: '2027-06-05', endDate: '2027-06-06', venue: 'Den Centre', address: '1 Bark Street, Dogtown', canceled: true }
 const PAGES = {
   '/conventions/current.jsonl': JSON.stringify(convention) + '\n' + JSON.stringify(canceled) + '\n',
   '/conventions/events/good-dog-2027.json': JSON.stringify(convention),
   '/conventions/events/howl-con-2027.json': JSON.stringify(canceled),
+  // A con's site: a tiny favicon (too small to use) and a larger app icon, which wins.
+  '/con-site/': `<!doctype html><html><head><title>Good Dog</title>
+    <link rel="icon" sizes="16x16" href="/con-site/favicon-16.png">
+    <link rel="apple-touch-icon" href="../con-site/icon.png">
+  </head><body>Woof</body></html>`,
+  '/con-site/favicon-16.png': solidPng([200, 60, 60]),
+  '/con-site/icon.png': solidPng([232, 168, 73], 64, 64),
   '/og.html': `<!doctype html><html><head>
     <title>Fallback title</title>
     <meta property="og:title" content="Good Boy Supplies &amp; Treats">

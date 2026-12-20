@@ -1074,6 +1074,19 @@ html[data-input='mouse'] .todo-done-toggle:hover {
   transition: transform 140ms cubic-bezier(0.3, 1.6, 0.6, 1);
 }
 
+/* A convention board's tile shows the organizer's icon on a plain card, so any colours in it read true. */
+.board-tile.has-logo {
+  overflow: hidden;
+  background: var(--dn-card);
+  box-shadow: inset 0 0 0 1px var(--dn-border);
+}
+.board-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+
 .in-column .board-tile {
   width: 36px;
   height: 36px;
@@ -1185,6 +1198,17 @@ a.board-title:focus-visible { outline: 2px solid var(--dn-selection); outline-of
 
 .convention-links a {
   color: inherit;
+}
+
+a.convention-venue {
+  align-self: flex-start;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+}
+html[data-input='mouse'] a.convention-venue:hover {
+  color: var(--dn-text);
+  text-decoration-color: currentColor;
 }
 
 .convention-checked,
