@@ -2,7 +2,9 @@ import {
   boardConvention, conventionBoardContent, conventionContent, conventionId, editionTitle, readEdition,
   type Board, type Card, type ConventionEdition, type Id, type Obj,
 } from '@doggynote/core'
-import { api } from './api.ts'
+import { createSignal } from 'solid-js'
+import { ApiError, api } from './api.ts'
+import { showToast } from './toast.ts'
 import { createCard, type Placement } from './actions.ts'
 import * as doc from './doc.ts'
 import { isToybox } from './toybox.ts'
@@ -99,4 +101,23 @@ export function refreshConvention(id: string): Promise<boolean> {
   }).finally(() => pending.delete(key))
   pending.set(key, work)
   return work
+}
+
+/** A card that stands for a cons.fyi edition: a convention board's tile, or a convention link card. */
+export function isConventionCard(card: Card | undefined): boolean {
+  if (card?.type === 'link') return typeof (card as Card<'link'>).content?.url === 'string' && !!conventionId((card as Card<'link'>).content.url)
+  return card?.type === 'board' && !!boardConvention(card.content)
+}
+
+const [refreshing, setRefreshing] = createSignal<ReadonlySet<Id>>(new Set())
+/** A refresh asked for from the card's menu is under way: the card says so. */
+export const refreshingConvention = (id: Id) => refreshing().has(id)
+
+/** "Refresh details" in the card menu. The card shows it's checking; a miss says why in a toast. */
+export function refreshConventionNow(id: Id) {
+  setRefreshing((s) => new Set(s).add(id))
+  refreshConvention(id)
+    .then((ok) => { if (!ok) showToast('No newer details on cons.fyi right now.') },
+      (e) => showToast(e instanceof ApiError && e.status === 404 ? 'cons.fyi doesn’t list this convention.' : 'Couldn’t refresh the details. Try again later.'))
+    .finally(() => setRefreshing((s) => { const n = new Set(s); n.delete(id); return n }))
 }

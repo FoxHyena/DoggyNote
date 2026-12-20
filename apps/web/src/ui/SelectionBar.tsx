@@ -23,6 +23,7 @@ import { BarMenu } from './BarMenu.tsx'
 import { TableBar } from './TableBar.tsx'
 import { activeTable } from '../cards/table/tableControl.ts'
 import { duplicateSelection } from '../state/clipboard.ts'
+import { isConventionCard, refreshConventionNow } from '../state/conventions.ts'
 import { canMakeSyncedCopy, makeSyncedCopy } from '../state/synced.ts'
 import { Popover } from './Popover.tsx'
 import { LabelsButton } from './Labels.tsx'
@@ -297,6 +298,7 @@ export function SelectionBar() {
                   <button class="menu-item" role="menuitemcheckbox" aria-checked={allLocked()} aria-label={lockLabel()} data-testid="position-lock" onClick={() => lockSelection(!allLocked())}><Icon name={allLocked() ? 'lock' : 'unlock'} />{allLocked() ? 'Unlock position' : 'Lock position'}</button>
                 </Show>
                 <Show when={canAlign()}><div class="selection-sheet-align" role="group" aria-label="Align selection" data-testid="align-selection"><For each={ALIGNMENTS}>{(a) => <IconButton testid={`align-${a.value}`} icon={ALIGN_ICONS[a.value]} label={a.label} onClick={() => { close(); alignSelection(a.value) }} />}</For></div></Show>
+                <Show when={writable() && isConventionCard(sole())}><button class="menu-item" role="menuitem" data-testid="refresh-convention" onClick={() => { close(); refreshConventionNow(sole()!.id) }}><Icon name="sync" />Refresh details</button></Show>
                 <Show when={sole()?.type === 'todo' && writable()}><TodoMenuItems card={sole() as Card<'todo'>} close={close} /></Show>
                 <Show when={canCreateAreaFromSelection()}><button class="menu-item" role="menuitem" data-testid="area-from-selection" onClick={() => { close(); createAreaFromSelection() }}>Create area from selection</button></Show>
                 <Show when={canDuplicate()}><button class="menu-item" role="menuitem" data-testid="duplicate-selection" onClick={() => { close(); duplicateSelection() }}><Icon name="duplicate" />Duplicate</button></Show>

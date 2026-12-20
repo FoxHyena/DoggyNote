@@ -3,7 +3,7 @@ import { boardConvention, type Card, type Id } from '@doggynote/core'
 import { COPY, boardDisplayTitle, cardColorVars } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
 import { assetUrl } from '../state/api.ts'
-import { refreshConvention } from '../state/conventions.ts'
+import { refreshConvention, refreshingConvention } from '../state/conventions.ts'
 import { endEdit, onEndEdit } from '../state/ui.ts'
 import { BoardIconSvg } from '../ui/icons.tsx'
 import type { CardProps } from '../canvas/CardView.tsx'
@@ -36,15 +36,9 @@ export function BoardCard(props: CardProps<'board'>) {
   const counts = createMemo(() => boardCounts(props.card.content.boardId))
   // A convention board's tile also shows the edition's details from cons.fyi.
   const convention = createMemo(() => boardConvention(props.card.content))
+  // Details still missing when the tile first shows: fetched once, here. Later refreshes come from the card menu.
   const [fetching, setFetching] = createSignal(false)
   const [status, setStatus] = createSignal('')
-  const [detailsAvailable, setDetailsAvailable] = createSignal(true)
-  async function refresh() {
-    setFetching(true)
-    try { setStatus(await refreshConvention(props.card.id) ? '' : 'No details on cons.fyi right now.') }
-    catch { setStatus('Refresh unavailable. Try again later.') }
-    finally { setFetching(false) }
-  }
   // The organizer's icon, fetched by the Worker when the tile was made. Synced, so checked.
   const logo = () => {
     const a = (props.card.content as { assetId?: unknown }).assetId
@@ -66,7 +60,7 @@ export function BoardCard(props: CardProps<'board'>) {
     if (props.readOnly || !convention() || convention()!.edition) return
     // Made from a bare link, or cons.fyi was unreachable: fetch the details now.
     setFetching(true)
-    refreshConvention(props.card.id).then(setDetailsAvailable, () => setStatus('Couldn’t fetch the details.')).finally(() => setFetching(false))
+    refreshConvention(props.card.id).catch(() => setStatus('Couldn’t fetch the details.')).finally(() => setFetching(false))
   })
 
   return (
@@ -107,8 +101,8 @@ export function BoardCard(props: CardProps<'board'>) {
         <div class="board-meta">{counts()}</div>
       </Show>
       <Show when={!props.lod && convention()}>{con => <ConventionDetails
-        convention={con()} name={boardDisplayTitle(board(), '')} readOnly={props.readOnly}
-        fetching={fetching()} status={status()} canRefresh={detailsAvailable()} onRefresh={() => void refresh()}
+        convention={con()} name={boardDisplayTitle(board(), '')}
+        fetching={fetching() || refreshingConvention(props.card.id)} status={status()}
       />}</Show>
     </div>
   )
@@ -121,7 +115,7 @@ const mapsLink = (venue?: string, address?: string) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([venue, address].filter(Boolean).join(', '))}`
 
 /** Dates, venue and links for a convention board, as last seen on cons.fyi. */
-function ConventionDetails(props: { convention: Convention; name: string; readOnly: boolean; fetching: boolean; status: string; canRefresh: boolean; onRefresh: () => void }) {
+function ConventionDetails(props: { convention: Convention; name: string; fetching: boolean; status: string }) {
   const event = () => props.convention.edition
   return (
     <div class="convention-details" data-testid="convention-details">
@@ -140,11 +134,9 @@ function ConventionDetails(props: { convention: Convention; name: string; readOn
         <Show when={event()?.officialUrl}>{url => <a href={url()} target="_blank" rel="noopener noreferrer" data-nodrag>Organizer website</a>}</Show>
         <a href={props.convention.url} target="_blank" rel="noopener noreferrer" data-nodrag>cons.fyi</a>
       </div>
-      <Show when={event() && props.convention.checkedAt !== undefined}><small class="convention-checked">Checked {new Date(props.convention.checkedAt!).toLocaleDateString()}</small></Show>
-      <Show when={!props.readOnly && props.canRefresh}><div class="convention-actions">
-        <button class="bar-btn" data-nodrag disabled={props.fetching} onClick={props.onRefresh}>Refresh details</button>
-        <Show when={event() && props.status}><small role="status">{props.status}</small></Show>
-      </div></Show>
+      <Show when={event() && (props.fetching || props.convention.checkedAt !== undefined)}>
+        <small class="convention-checked" role="status" data-testid="convention-checked">{props.fetching ? COPY.loading : `Checked ${new Date(props.convention.checkedAt!).toLocaleDateString()}`}</small>
+      </Show>
     </div>
   )
 }

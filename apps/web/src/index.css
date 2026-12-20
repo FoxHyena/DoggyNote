@@ -1211,31 +1211,8 @@ html[data-input='mouse'] a.convention-venue:hover {
   text-decoration-color: currentColor;
 }
 
-.convention-checked,
-.convention-actions small {
+.convention-checked {
   font-size: 11px;
-}
-
-.convention-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 2px 0 0 -9px;
-}
-
-/* Card heights are measured and synced, so Refresh keeps its size on touch
-   (no 44px minimum); a finger gets the larger target around it instead. */
-.card .convention-actions .bar-btn {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-}
-
-html[data-input='touch'] .card .convention-actions .bar-btn::before {
-  content: '';
-  position: absolute;
-  inset: -10px -6px;
 }
 
 /* images */

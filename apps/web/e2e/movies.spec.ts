@@ -278,8 +278,9 @@ test('the smart picker cancels cleanly and saves a convention edition offline', 
   await expect(card).toContainText('2027-02-28')
   await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveAttribute('href', `${FIXTURES}/con-site/`)
   await page.context().setOffline(true)
-  await card.getByRole('button', { name: 'Refresh details' }).click()
-  await expect(card).toContainText('Refresh unavailable')
+  await card.locator('.board-tile').click({ button: 'right' })
+  await page.getByTestId('refresh-convention').click()
+  await expect(page.getByText('Couldn’t refresh the details. Try again later.')).toBeVisible()
   await expect(card).toContainText('Pack Hall')
 })
 

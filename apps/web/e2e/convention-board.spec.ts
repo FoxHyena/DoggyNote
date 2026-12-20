@@ -33,6 +33,13 @@ async function serverConvention(page: Page, id: string, title: string) {
   return { card: card!, board: board! }
 }
 
+/** Right-click a convention card and choose Refresh details. */
+async function refreshFromMenu(page: Page, card: ReturnType<Page['locator']>, at: ReturnType<Page['locator']> = card.locator('.board-tile')) {
+  await at.click({ button: 'right' })
+  await page.getByTestId('refresh-convention').click()
+  await expect(page.getByTestId('canvas-context-menu')).toHaveCount(0)
+}
+
 test('choosing a convention makes its own board, with the details on its tile, in one undo step', async ({ page }) => {
   await page.getByTestId('tool-smart').click()
   await page.getByRole('button', { name: 'Conventions', exact: true }).click()
@@ -44,7 +51,11 @@ test('choosing a convention makes its own board, with the details on its tile, i
   await expect(card).toContainText('Pack Hall')
   await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveAttribute('href', `${FIXTURES}/con-site/`)
   await expect(card.getByRole('link', { name: 'cons.fyi' })).toHaveAttribute('href', 'https://cons.fyi/good-dog-2027')
-  await expect(card.getByRole('button', { name: 'Refresh details' })).toBeVisible()
+  // Refresh is in the card's menu, not on the tile.
+  await expect(card.getByRole('button', { name: 'Refresh details' })).toHaveCount(0)
+  await card.click({ button: 'right', position: { x: 30, y: 20 } })
+  await expect(page.getByTestId('refresh-convention')).toBeVisible()
+  await page.keyboard.press('Escape')
   // The venue opens a map at its address; the address itself isn't spelled out on the tile.
   await expect(card.getByTestId('convention-venue')).toHaveText('Pack Hall')
   await expect(card.getByTestId('convention-venue')).toHaveAttribute('href', `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Pack Hall, 2 Kennel Road, Dogtown')}`)
@@ -102,7 +113,9 @@ test('an edition cons.fyi can’t find still gets its board, named from the link
   await expect(card.getByTestId('board-title')).toHaveText(title)
   await expect(card.getByTestId('convention-details')).toContainText('Couldn’t fetch the details.')
   await expect(card.getByRole('link', { name: 'cons.fyi' })).toHaveAttribute('href', `https://cons.fyi/${id}`)
-  await expect(card.getByRole('button', { name: 'Refresh details' })).toBeVisible()
+  // Asking again from the menu still finds nothing, and says so.
+  await refreshFromMenu(page, card)
+  await expect(page.getByText('cons.fyi doesn’t list this convention.')).toBeVisible()
   const { card: saved } = await serverConvention(page, id, title)
   expect(saved.content?.edition).toBeUndefined()
 })
@@ -127,12 +140,12 @@ test('convention link cards made before boards keep their details and refresh', 
   await seedCards(page, [{ type: 'link', w: 260, content: { url: 'https://cons.fyi/good-dog-2027', siteName: 'cons.fyi', title: 'Good Dog 2027', status: 'ok', edition, checkedAt: 1 } }])
   const card = page.locator('[data-type=link]', { hasText: 'Good Dog 2027' })
   await expect(card).toContainText('Old Hall')
-  await card.getByRole('button', { name: 'Refresh details' }).click()
+  await refreshFromMenu(page, card, card.getByText('Old Hall'))
   await expect(card).toContainText('Pack Hall')
   await expect(page.locator('[data-type=board]')).toHaveCount(0)
 })
 
-test('a shared board shows the convention details to viewers, without the refresh button', async ({ page, browser }) => {
+test('a shared board shows the convention details to viewers, with no way to refresh them', async ({ page, browser }) => {
   await paste(page, 'https://cons.fyi/good-dog-2027')
   await expect(tile(page, 'Good Dog 2027')).toContainText('Pack Hall')
   await serverConvention(page, 'good-dog-2027', 'Good Dog 2027')
@@ -143,7 +156,8 @@ test('a shared board shows the convention details to viewers, without the refres
   const card = tile(v, 'Good Dog 2027')
   await expect(card).toContainText('Pack Hall')
   await expect(card.getByTestId('convention-dates')).toHaveText('2027-02-24 – 2027-02-28')
-  await expect(card.getByRole('button', { name: 'Refresh details' })).toHaveCount(0)
+  await card.click({ button: 'right', position: { x: 30, y: 20 } })
+  await expect(v.getByTestId('refresh-convention')).toHaveCount(0)
   await ctx.close()
 })
 
