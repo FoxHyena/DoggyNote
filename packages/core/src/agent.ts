@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { CARD_COLORS } from '@doggynote/theme'
 import { isInkMark, MAX_INK_COORD, MAX_INK_POINTS } from './ink.ts'
 import { BOARD_INK_MAX_SPAN, isSketchPaper } from './sketch.ts'
-import { editionId } from './smartCard.ts'
+import { conventionId, editionId } from './smartCard.ts'
 import { calendarDay } from './todo.ts'
 import { TABLE_CAPS } from './table.ts'
 
@@ -81,7 +81,7 @@ export const agentObjectSchema = z.discriminatedUnion('kind', [
   z.discriminatedUnion('type', [
     z.strictObject({ ...card, type: z.literal('note'), content: z.strictObject({ md: text }) }),
     z.strictObject({ ...card, type: z.literal('todo'), planning: z.record(id, z.strictObject({ due: z.string().refine(calendarDay).optional(), scheduled: z.string().refine(calendarDay).optional(), flagged: z.boolean().optional() })).optional(), content: z.strictObject({ title: z.string().max(1000), items: z.array(z.strictObject({ id, text: z.string().max(10_000), done: z.boolean(), doneAt: stamp.nullable().optional() })).max(1000), sortDone: z.boolean().optional(), hideDone: z.boolean().optional() }) }),
-    z.strictObject({ ...card, type: z.literal('board'), content: z.strictObject({ boardId: id }) }),
+    z.strictObject({ ...card, type: z.literal('board'), content: z.strictObject({ boardId: id, conventionUrl: safeUrl.refine((v) => !!conventionId(v), 'Use a cons.fyi edition link').optional(), edition: conventionEdition.optional(), checkedAt: stamp.optional(), assetId: id.optional() }) }),
     z.strictObject({ ...card, columnId: z.null().optional(), areaId: z.null().optional(), type: z.literal('area'), content: z.strictObject({ title: z.string().max(1000) }) }),
     z.strictObject({ ...card, columnId: z.null().optional(), type: z.literal('column'), content: z.strictObject({ title: z.string().max(1000) }) }),
     z.strictObject({ ...card, type: z.literal('link'), content: z.strictObject({ url: safeUrl, checkedAt: stamp.optional(), edition: conventionEdition.optional(), title: z.string().max(1000).optional(), description: z.string().max(10_000).optional(), image: safeUrl.optional(), siteName: z.string().max(1000).optional(), status: z.enum(['pending', 'ok', 'error']).optional() }) }),

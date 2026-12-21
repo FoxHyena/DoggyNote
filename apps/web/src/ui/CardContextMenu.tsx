@@ -7,6 +7,7 @@ import { beginEdit, boardId, selection, setCardContextOpen } from '../state/ui.t
 import { canCreateAreaFromSelection, createAreaFromSelection, buryArea, tidyArea } from '../state/areas.ts'
 import { burySelection } from '../state/actions.ts'
 import { copySelection, duplicateSelection } from '../state/clipboard.ts'
+import { isConventionCard, refreshConventionNow } from '../state/conventions.ts'
 import { pasteFromSystem } from '../canvas/paste.ts'
 import { canMakeSyncedCopy, makeSyncedCopy } from '../state/synced.ts'
 import { liveState, peers, pingAt } from '../state/realtime.ts'
@@ -67,6 +68,9 @@ export function CardContextMenu(props: { point: ContextPoint; close: () => void 
             <div class="menu-sep" role="separator" />
             <Show when={canMakeSyncedCopy(sole())}>
               <button class="menu-item" role="menuitem" data-testid="make-synced-copy" onClick={() => run(() => makeSyncedCopy(card()!.id))}><Icon name="synced" size={18} />{COPY.synced.make}</button>
+            </Show>
+            <Show when={writable() && isConventionCard(sole())}>
+              <button class="menu-item" role="menuitem" data-testid="refresh-convention" onClick={() => run(() => refreshConventionNow(sole()!.id))}><Icon name="sync" size={18} />Refresh details</button>
             </Show>
             <button class="menu-item" role="menuitem" disabled={!canLabel()} onClick={() => setLabels(true)}><Icon name="label" size={18} />Labels</button>
             <button class="menu-item" role="menuitem" disabled={!sole() || sole()?.type === 'board'} onClick={() => run(() => openThread(card()!.id))}><Icon name="comment" size={18} />Comment</button>

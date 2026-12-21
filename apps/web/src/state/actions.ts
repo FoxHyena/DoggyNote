@@ -110,23 +110,24 @@ function baseCard<T extends CardType>(type: T, place: Placement, content: CardCo
 export function createCard(
   type: CardType,
   place: Placement,
-  opts: { content?: unknown; edit?: boolean; extra?: Partial<Card>; boardId?: Id } = {},
+  opts: { content?: unknown; edit?: boolean; extra?: Partial<Card>; boardId?: Id; board?: { title: string; content: (boardId: Id) => CardContent['board'] } } = {},
 ): Id {
   if (!opts.boardId || opts.boardId === boardId()) endEdit()
   const tx: Change[] = []
   let content = (opts.content ?? EMPTY_CONTENT[type]()) as CardContent[CardType]
-  if (type === 'board' && !opts.content) {
+  // A board card makes its board in the same step: one undo removes both. `board` names it and fills the tile.
+  if (type === 'board' && (!opts.content || opts.board)) {
     const board: Board = {
       id: newId(),
       kind: 'board',
-      parentId: boardId(),
-      title: '',
+      parentId: opts.boardId ?? boardId(),
+      title: opts.board?.title ?? '',
       icon: 'paw',
       color: BOARD_COLORS[Math.floor(Math.random() * BOARD_COLORS.length)],
       createdAt: Date.now(),
     }
     tx.push(doc.createChange(board))
-    content = { boardId: board.id }
+    content = opts.board?.content(board.id) ?? { boardId: board.id }
   }
   // A new table starts with named columns and empty rows, in the same step that creates it.
   const extra = type === 'table' && !opts.content && !opts.extra ? (starterTable(COPY.table.starterColumns) as Partial<Card>) : opts.extra

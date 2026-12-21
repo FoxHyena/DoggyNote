@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { FIXTURES } from './ports.ts'
 import { MOD, clickEmpty, freshBoard, postSync, pullAllObjects, waitForSync } from './helpers.ts'
 import { boardOf, seedCards, setCamera } from './touch.ts'
 
@@ -275,10 +276,11 @@ test('the smart picker cancels cleanly and saves a convention edition offline', 
   const card = page.getByTestId('card').filter({ hasText: 'Good Dog 2027' })
   await expect(card).toContainText('Pack Hall')
   await expect(card).toContainText('2027-02-28')
-  await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveAttribute('href', 'https://example.org/')
+  await expect(card.getByRole('link', { name: 'Organizer website' })).toHaveAttribute('href', `${FIXTURES}/con-site/`)
   await page.context().setOffline(true)
-  await card.getByRole('button', { name: 'Refresh details' }).click()
-  await expect(card).toContainText('Refresh unavailable')
+  await card.locator('.board-tile').click({ button: 'right' })
+  await page.getByTestId('refresh-convention').click()
+  await expect(page.getByText('Couldn’t refresh the details. Try again later.')).toBeVisible()
   await expect(card).toContainText('Pack Hall')
 })
 
@@ -317,11 +319,11 @@ test('dropping a smart card between two column cards keeps that slot through sou
   await expect(children.nth(2)).toContainText('Last item')
 })
 
-test('convention links use the same source card on paste and quick capture', async ({ page }) => {
+test('a pasted convention link makes a board, and quick capture keeps it a link card in the Inbox', async ({ page }) => {
   const id = `sample-${crypto.randomUUID()}`
   const url = `https://cons.fyi/${id}`
   await paste(page, url)
-  await expect(page.getByTestId('link-title')).toHaveAttribute('href', url)
+  await expect(page.locator('[data-type=board]').getByRole('link', { name: 'cons.fyi' })).toHaveAttribute('href', url)
   await waitForSync(page)
   await page.goto('/#/capture')
   await page.reload()
@@ -329,9 +331,9 @@ test('convention links use the same source card on paste and quick capture', asy
   await page.getByTestId('capture-input').press('Enter')
   await expect(page.getByTestId('capture-status')).toContainText('Saved')
   const { objects } = await pullAllObjects(page.request)
-  type SavedCard = { boardId: string; type: string; content?: { url?: string; siteName?: string } }
-  const copies = objects.filter((o: SavedCard) => o.content?.url === url) as SavedCard[]
-  expect(copies).toHaveLength(2)
-  expect(copies.every(c => c.type === 'link' && c.content?.siteName === 'cons.fyi')).toBe(true)
-  expect(copies.some(c => c.boardId.startsWith('toybox:'))).toBe(true)
+  type SavedCard = { boardId: string; type: string; content?: { url?: string; conventionUrl?: string; siteName?: string } }
+  const links = objects.filter((o: SavedCard) => o.content?.url === url) as SavedCard[]
+  expect(links).toHaveLength(1)
+  expect(links[0]!.type === 'link' && links[0]!.content?.siteName === 'cons.fyi' && links[0]!.boardId.startsWith('toybox:')).toBe(true)
+  expect(objects.filter((o: SavedCard) => o.type === 'board' && o.content?.conventionUrl === url)).toHaveLength(1)
 })

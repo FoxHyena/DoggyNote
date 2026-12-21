@@ -118,3 +118,58 @@ test('people with a view link see the lists folded too, and can open one', async
     await expect.poll(() => rows(viewer, 'Chores')).toEqual(['Vacuum', 'Dishes'])
   } finally { await context.close() }
 })
+
+// Watched films and shows are cards of their own. In a column they fold into a
+// "N watched" row; loose on the board they stay, so nothing leaves a hole.
+const show = (title: string, columnId: string | null, order: number, watched = false, extra = {}) =>
+  ({ type: 'movie', w: 264, columnId, order, ...extra, content: { kind: 'tv', tmdbId: 1000 + order, title, year: 2020, status: 'ok', watched, ...(watched && { watchedAt: Date.now() }) } })
+const shown = (page: Page) => page.locator('.card-column [data-type=movie] [data-testid=movie-title]').allTextContents()
+
+test('watched shows in a column fold away, a newly watched one after a beat, and the row opens them', async ({ page }) => {
+  const column = crypto.randomUUID()
+  await seedCards(page, [
+    { id: column, type: 'column', x: 0, w: 280, content: { title: 'TV' } },
+    show('Severance', column, 1),
+    show('Bluey', column, 2, true),
+    show('Andor', column, 3),
+    show('Loose', null, 4, true, { x: 360 }),
+  ])
+  await expect.poll(() => shown(page)).toEqual(['Severance', 'Bluey', 'Andor'])
+  const tall = (await page.locator(`[data-card-id="${column}"]`).boundingBox())!.height
+  await toggle(page, true)
+  await expect.poll(() => shown(page)).toEqual(['Severance', 'Andor'])
+  const row = page.getByTestId('column-watched-toggle')
+  await expect(row).toHaveText('1 watched')
+  expect((await page.locator(`[data-card-id="${column}"]`).boundingBox())!.height).toBeLessThan(tall)
+  // The loose card stays where it is.
+  await expect(page.locator('[data-type=movie]', { hasText: 'Loose' })).toBeVisible()
+
+  // Marking one watched keeps it in view for a beat, then it folds too.
+  await page.locator('[data-type=movie]', { hasText: 'Andor' }).getByTestId('movie-watched').click()
+  expect(await shown(page)).toEqual(['Severance', 'Andor'])
+  await expect.poll(() => shown(page)).toEqual(['Severance'])
+  await expect(row).toHaveText('2 watched')
+
+  await row.click()
+  await expect(row).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(() => shown(page)).toEqual(['Severance', 'Bluey', 'Andor'])
+  await row.click()
+  await expect.poll(() => shown(page)).toEqual(['Severance'])
+
+  await waitForSync(page)
+  await page.reload()
+  await expect.poll(() => shown(page)).toEqual(['Severance'])
+  await toggle(page, false)
+  await expect.poll(() => shown(page)).toEqual(['Severance', 'Bluey', 'Andor'])
+  await expect(page.getByTestId('column-watched-toggle')).toHaveCount(0)
+})
+
+test('is offered when a column has a watched show and no list has anything done', async ({ page }) => {
+  const column = crypto.randomUUID()
+  await seedCards(page, [{ id: column, type: 'column', x: 0, w: 280, content: { title: 'TV' } }, show('Bluey', column, 1, true)])
+  await page.getByTestId('board-more').click()
+  await expect(page.getByTestId('board-hide-done')).toBeVisible()
+  await page.getByTestId('board-hide-done').click()
+  await expect.poll(() => shown(page)).toEqual([])
+  await expect(page.getByTestId('column-watched-toggle')).toHaveText('1 watched')
+})
