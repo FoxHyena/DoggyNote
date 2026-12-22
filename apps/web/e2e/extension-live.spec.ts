@@ -7,7 +7,8 @@ import { seedCards } from './touch.ts'
 declare const dn: { data: Record<string, unknown>; set: (values: object, summary?: string) => void; broadcast: (message: unknown) => void; onMessage: (message: unknown, from: string) => void }
 const inside = (page: Page) => page.frames().find((f) => f.url().includes('/extension-frames/'))!
 const frame = (page: Page) => page.frameLocator('[data-testid=extension-frame]').first()
-const switchOn = () => localStorage.setItem('doggynote.proto.extensions', '1')
+// Also runs inside the frame, which has no storage. WebKit joins these scripts into one, so an error here would stop the rest.
+const switchOn = () => { try { localStorage.setItem('doggynote.proto.extensions', '1') } catch { /* the frame */ } }
 const live = async (page: Page) => {
   await expect(page.locator('[data-testid=extension-frame][data-ready]')).toBeAttached()
   await expect(page.getByTestId('collaborators')).toBeVisible()
