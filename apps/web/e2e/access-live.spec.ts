@@ -34,6 +34,8 @@ test('access revoked during typing preserves the latest text and leaves other bo
     await member.getByTestId('sync-status').click()
     await expect(member.getByRole('heading', { name: 'This board is unavailable' })).toBeVisible()
     await member.unroute('**/api/sync')
+    // Losing the board can close the details that were just opened.
+    if (!(await member.getByTestId('sync-details').isVisible())) await member.getByTestId('sync-status').click()
     await member.getByTestId('sync-now').click()
     await expect(member.getByTestId('sync-status')).toHaveText('Review edits')
     const downloaded = member.waitForEvent('download')

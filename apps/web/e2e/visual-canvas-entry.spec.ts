@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { contrast } from '@doggynote/theme'
 import { addNote, freshBoard, postSync } from './helpers.ts'
+import { size } from './motion-helpers.ts'
 
 const widths = [1440, 1024, 720, 600, 360]
 test.setTimeout(90_000)
@@ -146,9 +147,9 @@ test('selection controls retain their dimensions and stay clear of floating canv
     const tile = await dots.evaluate((el) => { const s = getComputedStyle(el); return [parseFloat(s.gridTemplateColumns), parseFloat(s.gridAutoRows)] })
     expect(tile[0]).toBeGreaterThanOrEqual(44)
     expect(tile[1]).toBeGreaterThanOrEqual(44)
-    expect((await dots.locator('.color-dot').first().boundingBox())!.width).toBe(32)
+    expect((await size(dots.locator('.color-dot').first())).width).toBe(32)
     await page.getByTestId('selection-style-done').click()
-  } else expect((await bar.locator('.tint-dots .color-dot').first().boundingBox())!.width).toBe(24)
+  } else expect((await size(bar.locator('.tint-dots .color-dot').first())).width).toBe(24)
   if (docked) {
     // Phone width: the bar docks along the bottom and the canvas controls step aside.
     await expect(page.getByTestId('canvas-controls')).toBeHidden()
@@ -193,7 +194,7 @@ test('signup and editing invitations scroll all controls into view in short wind
         const username = form.getByLabel('Username', { exact: true })
         await username.scrollIntoViewIfNeeded()
         await expect(username).toBeInViewport()
-        expect((await username.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+        expect((await size(username)).height).toBeGreaterThanOrEqual(44)
         await captureAppearance(recipient, info, path.startsWith('/signup') ? 'signup-heading' : 'invitation-heading')
       }
     }
@@ -255,7 +256,7 @@ test('touch comments preserve the canvas origin and show long author metadata fr
       }
       await expect(panel.locator('.comment-author')).toHaveText(username)
       expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-      expect((await touch.getByTestId('comment-edit').boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      expect((await size(touch.getByTestId('comment-edit'))).height).toBeGreaterThanOrEqual(44)
       await captureAppearance(touch, info, 'comments-touch-long-author')
     }
   } finally { await context.close() }

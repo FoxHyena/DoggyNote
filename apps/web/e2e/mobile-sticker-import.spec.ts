@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { importFixturePack, openStickerTray, stickerBoard } from './sticker-helpers.ts'
 import { at, waitForSync } from './helpers.ts'
+import { size } from './motion-helpers.ts'
 
 test('phone landscape pack preview keeps details and Add beside the artwork', async ({ page, request }) => {
   const dir = resolve(`../../docs/qa/stickers/round-${process.env.STICKER_VISUAL_ROUND ?? '1'}`); mkdirSync(dir, { recursive: true })
@@ -49,7 +50,7 @@ test('a pack sent to the bot badges the phone sticker button and opens in one ta
   await expect.poll(() => found.evaluate((list) => list.firstElementChild!.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1)).toBe(true)
   await page.screenshot({ path: resolve(`../../docs/qa/stickers/round-${process.env.STICKER_VISUAL_ROUND ?? '1'}`, `${test.info().project.name}-found-row.png`) })
   const preview = found.getByRole('button', { name: 'Preview Doggy daydreams', exact: true })
-  expect((await preview.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect((await size(preview)).height).toBeGreaterThanOrEqual(44)
   await preview.tap()
   await expect(tray.getByRole('heading', { name: 'Doggy daydreams' })).toBeVisible()
   await tray.getByRole('button', { name: 'Add pack', exact: true }).tap()
@@ -71,7 +72,7 @@ test('a selected sticker on a phone gets a bottom sheet with labelled icon actio
   for (const [name, label] of [['Forward', 'Forward'], ['Backward', 'Back'], ['Select underneath', 'Under'], ['View pack', 'Pack'], ['Duplicate', 'Duplicate'], ['Bury', 'Bury']]) {
     const button = sheet.getByRole('button', { name, exact: true })
     await expect(button).toContainText(label)
-    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect((await size(button)).height).toBeGreaterThanOrEqual(44)
     // Labels fit their buttons; none run into the next.
     expect(await button.locator('.sticker-bar-label').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   }
