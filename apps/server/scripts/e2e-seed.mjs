@@ -4,19 +4,18 @@
 // One process for all of it: starting Wrangler once per row or file took most of a minute in CI.
 import { execFileSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getPlatformProxy } from 'wrangler'
 import { hashPassword } from '../src/crypto.ts'
 import { seedStickers } from './seed-stickers.mjs'
 
-const dir = process.argv[2]
-if (!dir) throw new Error('Pass the folder to seed')
-const cwd = fileURLToPath(new URL('..', import.meta.url))
-rmSync(join(cwd, dir), { recursive: true, force: true })
+if (!process.argv[2]) throw new Error('Pass the folder to seed')
+const cwd = fileURLToPath(new URL('..', import.meta.url)), dir = resolve(cwd, process.argv[2])
+rmSync(dir, { recursive: true, force: true })
 execFileSync('pnpm', ['exec', 'wrangler', 'd1', 'migrations', 'apply', 'doggynote', '--local', '--persist-to', dir], { cwd, stdio: ['ignore', 'ignore', 'inherit'] })
 
-const proxy = await getPlatformProxy({ configPath: join(cwd, 'wrangler.toml'), persist: { path: join(cwd, dir, 'v3') }, envFiles: [] })
+const proxy = await getPlatformProxy({ configPath: join(cwd, 'wrangler.toml'), persist: { path: join(dir, 'v3') }, envFiles: [] })
 const { DB, BUCKET } = proxy.env
 const now = Date.now()
 for (const [name, password, admin] of [['rex', 'goodboy123', 1], ['fido', 'fetchfetch', 0]])

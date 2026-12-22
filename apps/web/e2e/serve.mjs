@@ -6,13 +6,13 @@
 import { spawn } from 'node:child_process'
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { extname, join, normalize } from 'node:path'
+import { extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DESKTOP_API, FIXTURE_PORT, WORKERS, portsFor } from './ports.ts'
 
 const web = fileURLToPath(new URL('..', import.meta.url))
 const server = join(web, '../server')
-const persist = process.env.E2E_PERSIST_DIR ?? '.wrangler/e2e'
+const persist = resolve(server, process.env.E2E_PERSIST_DIR ?? '.wrangler/e2e')
 const slots = Array.from({ length: WORKERS }, (_, i) => i)
 
 const children = new Set()
@@ -42,20 +42,15 @@ writeFileSync(headers, rules.replace("connect-src 'self';", "connect-src 'self' 
 
 for (const slot of slots) {
   const dir = `${persist}/${slot}`, { app, desktop } = portsFor(slot)
-  rmSync(join(server, dir), { recursive: true, force: true })
-  cpSync(join(server, persist, 'seed'), join(server, dir), { recursive: true })
-  start('sh', ['scripts/e2e-serve.sh'], { cwd: server, env: { E2E_SEEDED: '1', E2E_PERSIST_DIR: dir, PORT: app, DESKTOP_PORT: desktop, FIXTURE_PORT } })
+  rmSync(dir, { recursive: true, force: true })
+  cpSync(join(persist, 'seed'), dir, { recursive: true })
+  start('node', ['scripts/e2e-serve.mjs'], { cwd: server, env: { E2E_SEEDED: '1', E2E_PERSIST_DIR: dir, PORT: app, DESKTOP_PORT: desktop, FIXTURE_PORT } })
     .on('exit', (code) => { console.error(`Worker ${slot} stopped (${code})`); stop() })
   serveDesktop(desktop, `http://localhost:${app}`)
 }
 await Promise.all(slots.map(async (slot) => {
   while (!(await fetch(`http://localhost:${portsFor(slot).app}/api/health`).then((r) => r.ok, () => false))) await new Promise((r) => setTimeout(r, 100))
 }))
-// Wrangler's local proxy drops a request that reuses one of its connections just as that reaches 5 idle seconds, and
-// answers 500 if it wasn't a GET. Keep eight in use, about as many as a page opens. The live site has no such proxy.
-setInterval(() => {
-  for (const slot of slots) for (let i = 0; i < 8; i++) fetch(`http://localhost:${portsFor(slot).app}/api/health`).then((r) => r.arrayBuffer()).catch(() => {})
-}, 1000)
 process.env.FIXTURE_PORT = String(FIXTURE_PORT)
 await import('./fixture-server.mjs')
 
