@@ -46,9 +46,9 @@ test('from the template to a live preview with two people', async ({ page }) => 
     await expect(theirs!.getByText('Treats: 0')).toBeVisible()
     await rex.getByTestId('extension-card').dblclick()
     await his!.getByRole('button', { name: 'Give a treat' }).click()
-    // Saved for both, and told to the other one.
+    // Told to the other one, and saved for both.
+    await expect(theirs!.getByText('Someone gave a treat!')).toBeVisible() // For 3 seconds, so looked for first.
     await expect(theirs!.getByText('Treats: 1')).toBeVisible()
-    await expect(theirs!.getByText('Someone gave a treat!')).toBeVisible()
 
     // Saving the file updates both at once, even while it's in use, and keeps the values.
     const code = await readFile(main, 'utf8')
@@ -133,7 +133,7 @@ test('a framework, styles, sound, fonts and WebAssembly work', async ({ page }) 
         insert(list, () => works().join(' '))
         return el
       }, document.getElementById('app'))
-      const add = (name) => setWorks((list) => [...list, name].sort())
+      const add = (name) => setWorks((list) => [...new Set([...list, name])].sort())
       WebAssembly.instantiate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])).then(() => add('wasm'))
       addEventListener('securitypolicyviolation', (e) => add('refused-' + e.effectiveDirective))
       new FontFace('x', 'url(data:font/woff2;base64,AAAA)').load().catch(() => add('font'))
@@ -141,7 +141,7 @@ test('a framework, styles, sound, fonts and WebAssembly work', async ({ page }) 
     await expect(inside(page).getByRole('heading')).toHaveText('Version 1')
     await expect(inside(page).getByRole('heading')).toHaveCSS('color', 'rgb(1, 2, 3)')
     // Answered by the font and sound readers, not refused by the page's rules.
-    await expect(inside(page).getByText('font sound wasm')).toBeVisible()
+    await expect(inside(page).locator('p')).toHaveText('font sound wasm')
     await page.getByTestId('extension-card').dblclick()
     await inside(page).getByRole('button').click()
     await expect(inside(page).getByRole('button')).toHaveText('Count 1')
@@ -203,11 +203,17 @@ const tries = {
   object: (n) => { const f = document.createElement('object'); f.data = 'data:text/html,' + encodeURIComponent(script(n)); document.body.append(f) },
   emptyFrame: (n) => { const f = document.createElement('iframe'); document.body.append(f); if (f.contentWindow.RTCPeerConnection) ran.add(n) },
 }
-;(async () => {
+const go = document.createElement('button')
+go.textContent = 'Try them'
+document.body.append(go)
+go.onclick = async () => {
   for (const n in tries) { try { await tries[n](n) } catch { refused.push(n) } }
   // The test itself works: ordinary markup does get through.
   const good = box(); good.innerHTML = '<p title="description">subscript</p>'
   setTimeout(() => { done.id = 'done'; done.textContent = 'Tried ' + Object.keys(tries).length + ', markup ' + good.children.length + ', ran: ' + ([...ran].join(' ') || 'nothing'); document.body.append(done) }, 1500)
-})()`)
+}`)
+  // In use, as some of these take the keyboard, which gets an idle card's page stopped before it has tried the rest.
+  await page.getByTestId('extension-card').dblclick()
+  await inside(page).getByRole('button', { name: 'Try them' }).click()
   await expect(inside(page).locator('#done')).toHaveText('Tried 33, markup 1, ran: nothing', { timeout: 15_000 })
 })
