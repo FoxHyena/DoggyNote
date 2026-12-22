@@ -55,8 +55,7 @@ test('the copy reaches other apps as markdown', async ({ page, browserName }) =>
 })
 
 test('⌘D duplicates beside the original; a column brings its cards', async ({ page }) => {
-  await seedCards(page, [{ type: 'column', x: 0, y: 0, w: 280, content: { title: 'Snacks' } }, note('Biscuits', 0, 0)])
-  const ids = await page.evaluate(() => [...document.querySelectorAll('[data-card-id]')].map((e) => (e as HTMLElement).dataset.cardId!))
+  const ids = await seedCards(page, [{ type: 'column', x: 0, y: 0, w: 280, content: { title: 'Snacks' } }, note('Biscuits', 0, 0)])
   // Put the note in the column.
   await postSync(page.request, { data: { changes: [{ id: ids[1], patch: { columnId: ids[0], order: 1 } }] } })
   await page.reload()

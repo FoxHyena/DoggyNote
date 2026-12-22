@@ -1,4 +1,5 @@
-// pnpm test:changed [base]: the unit and browser tests that this branch's changes need (default base: origin/main).
+// pnpm test:changed [base]: all unit tests, which take seconds, and the browser tests that this branch's changes need
+// (default base: origin/main).
 // Browser tests run in Chromium, phone and tablet ones in WebKit, where the iPhone keyboard rules apply.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
@@ -12,7 +13,7 @@ const changed = [...new Set([...git('diff', '--name-only', '--no-renames', base)
 const { specs, unmatched } = specsFor(changed, readdirSync('apps/web/e2e').filter((f) => f.endsWith('.spec.ts')).map((f) => `apps/web/e2e/${f}`))
 
 const run = (args) => { const { status } = spawnSync('pnpm', args, { stdio: 'inherit' }); if (status !== 0) process.exit(status ?? 1) }
-run(['exec', 'vitest', 'run', '--changed', base, '--passWithNoTests'])
+run(['test'])
 if (!specs.length) { console.log('No browser tests needed.'); process.exit() }
 console.log(`Browser tests: ${specs.map((s) => s.split('/').pop().replace('.spec.ts', '')).join(', ')}`)
 if (unmatched.length) console.log(`No subject of their own, so only the core tests: ${unmatched.join(', ')}`)
