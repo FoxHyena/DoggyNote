@@ -509,7 +509,8 @@ test('an inactive offline draft is retained when another editor moves its note i
   await expect(page.getByTestId('sync-status')).toHaveAttribute('data-pending', /[1-9]/)
   const { user } = await (await other.request.get('/api/me')).json()
   expect((await postSync(other.request, { data: { changes: [{ id, patch: { boardId: `toybox:${user.id}` } }] } })).ok()).toBe(true)
-  await context.setOffline(false); await expect(note).toHaveCount(0)
+  // If the network isn't back at the first try, the app connects again 2 to 3 seconds later.
+  await context.setOffline(false); await expect(note).toHaveCount(0, { timeout: 12_000 })
   await page.getByTestId('sync-status').click()
   const downloaded = page.waitForEvent('download'); await page.getByTestId('download-recovery').click()
   const { readFile } = await import('node:fs/promises')
