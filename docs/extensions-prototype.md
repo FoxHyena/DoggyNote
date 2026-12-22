@@ -28,6 +28,16 @@ Nothing here reaches users. The test pages are served, and the `extension` card 
    - Decided since: a page runs only while it's in use, and anything that must carry on runs in the background instead (below). The prototype doesn't do this yet; it still runs idle pages.
 6. **The board can't see a text cursor inside a frame**, so on a phone the keyboard covered the field being typed in. The page now reports where its field is, limited to its own card, and the board pans to it. That belongs in the starter kit.
 
+## Where extensions are served (decided 2026-12-21, not built)
+
+Rule 11 in `CLAUDE.md` says uploaded files never run as pages. The maintainer agreed to one exception, for extensions an admin has approved:
+
+- They're served from a separate address of their own, never one that serves the app or its API (`notepad.dog`, `www.` or the old `workers.dev` address). A page that escapes its frame then still has no one's session or boards.
+- The frame stays sandboxed, without `allow-same-origin`, and keeps the CSP and Trusted Types rules above.
+- Every other uploaded file is still only a download.
+
+The prototype's two test pages come from the app's own address, which is fine only because they're hard-coded and off in production. The address itself isn't chosen. The app's `frame-src` (the site's `_headers` and `tauri.conf.json`) will need to allow it.
+
 ## Running in the background (decided, not built)
 
 For running timers and notifications, an extension on a board can ask to run in the background.
