@@ -1,5 +1,11 @@
+import { Agent } from 'node:http'
 import { defineConfig, devices } from '@playwright/test'
 import { FIXTURES, WEB_PORT, WORKERS, authFile } from './e2e/ports.ts'
+
+// A new connection for each request a test makes itself. The local Worker closes a connection without saying so, after
+// 5 idle seconds or a request body it didn't read, and the next request on it fails with ECONNRESET. Browsers handle
+// that themselves.
+Agent.prototype.keepSocketAlive = () => false
 
 const AUTH_FILE = authFile()
 const TOUCH_SPECS = /(mobile|tablet)-.*\.spec\.ts/
