@@ -1,0 +1,51 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { Card, Obj } from '@doggynote/core'
+import * as doc from './doc.ts'
+
+const stored = vi.hoisted(() => ({ objects: new Map<string, unknown>(), outbox: new Map<string, unknown>() }))
+vi.mock('./idb.ts', () => ({ getAll: async (store: 'objects' | 'outbox') => new Map(stored[store]), put: async () => {}, putMany: async () => {}, putDocument: async () => {}, clearAll: async () => {} }))
+vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
+
+// The server refuses `noteRestore` without `purged: false` and the note's text. One
+// refused change holds up everything queued behind it, on every board.
+const board = { id: 'b', kind: 'board', parentId: null, title: 'QA', icon: 'paw', color: 'none', createdAt: 1 } as Obj
+const note = { id: 'n', kind: 'card', type: 'note', boardId: 'b', x: 0, y: 0, w: 260, h: 60, z: 1, color: 'none', createdAt: 1, content: { md: 'Walkies' } } as unknown as Card
+const queued = () => doc.pendingOutbox().find((change) => change.id === 'n')?.patch as Record<string, unknown> | undefined
+
+const open = async (objects: Obj[], outbox: [string, unknown][] = []) => {
+  stored.objects = new Map(objects.map((o) => [o.id, o]))
+  stored.outbox = new Map(outbox)
+  await doc.load({ persist: true, readOnly: false })
+}
+
+beforeEach(async () => {
+  await doc.resetLocal()
+  doc.setWriteGuard(() => true)
+  await open([board])
+})
+
+it('undone and redone while its creation is being saved: nothing is left to restore', () => {
+  doc.commit([doc.createChange(note)])
+  const sent = structuredClone(doc.pendingOutbox())
+  doc.undo()
+  doc.redo()
+  expect(queued()).toHaveProperty('noteRestore', true)
+  doc.ackOutbox(sent)
+  expect(queued()).toBeUndefined()
+})
+
+it('redone while its undo is being saved: the restore keeps the text the server needs', () => {
+  doc.commit([doc.createChange(note)])
+  doc.undo()
+  const sent = structuredClone(doc.pendingOutbox())
+  expect(sent[0]!.patch).toHaveProperty('purged', true)
+  doc.redo()
+  doc.ackOutbox(sent)
+  expect(queued()).toMatchObject({ purged: false, noteRestore: true, noteUpdate: expect.any(String) })
+})
+
+it('a queue stuck by an earlier version is repaired when the app opens', async () => {
+  await open([board, note, { ...note, id: 'm' }], [['n', { noteRestore: true, h: 63 }], ['m', { purged: false, noteRestore: true }]])
+  expect(queued()).toEqual({ h: 63 })
+  expect(doc.pendingOutbox().find((change) => change.id === 'm')?.patch).toMatchObject({ purged: false, noteRestore: true, noteUpdate: expect.any(String) })
+})
