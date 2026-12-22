@@ -33,6 +33,13 @@ addEventListener('message', (e) => {
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); document.activeElement?.blur(); dn.send({ type: 'exit' }) } })
 // A pinch in the frame would zoom the whole browser page: hand it to the board.
 addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); dn.send({ type: 'zoom', dy: e.deltaY, x: e.clientX, y: e.clientY }) } }, { passive: false })
+// Safari and the Mac app send these for a trackpad pinch instead. Same units as the wheel: the board zooms by exp(-dy / 100).
+let scale = 1
+for (const type of ['gesturestart', 'gesturechange']) addEventListener(type, (e) => {
+  e.preventDefault()
+  if (type === 'gesturechange' && e.scale > 0) dn.send({ type: 'zoom', dy: -100 * Math.log(e.scale / scale), x: e.clientX, y: e.clientY })
+  scale = e.scale || 1
+}, { passive: false })
 // The board can't see a caret in here. Say where the field is, so it can keep it above a phone's keyboard.
 const field = () => {
   const el = document.activeElement, r = el?.matches('input, textarea, select, [contenteditable]') && el.getBoundingClientRect()

@@ -1,4 +1,5 @@
 import { createSocket } from 'node:dgram'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
@@ -252,4 +253,43 @@ test('odd messages from a page in use are limited: zoom and size', async ({ page
   await page.keyboard.up('Control')
   await expect.poll(async () => (await camera(page)).zoom).toBeLessThan(was)
   await expect(card(page)).toBeVisible()
+})
+
+test('a trackpad pinch over a page in use zooms the board (Safari and the Mac app)', async ({ page }) => {
+  await seed(page, { extension: 'counter' })
+  await ready(page)
+  await card(page).dblclick()
+  await expect(page.getByTestId('extension-frame')).not.toHaveAttribute('inert', '')
+  const was = (await camera(page)).zoom
+  // Playwright can't pinch a trackpad. These are the events WebKit sends for one.
+  const stopped = await inside(page).evaluate(() => ['gesturestart', 'gesturechange'].map((type, i) => {
+    const e = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale: i ? 1.5 : 1, clientX: 40, clientY: 40 })
+    document.body.dispatchEvent(e)
+    return e.defaultPrevented
+  }))
+  expect(stopped).toEqual([true, true])
+  await expect.poll(async () => (await camera(page)).zoom / was).toBeCloseTo(1.5, 1)
+})
+
+test('a picture of the board shows what the card says, not an empty box', async ({ page }) => {
+  await seed(page, { extension: 'counter', summary: 'Three good dogs' })
+  await ready(page)
+  await page.getByTestId('board-more').click()
+  await page.getByTestId('export').click()
+  await page.getByTestId('export-scope-board').click()
+  const download = page.waitForEvent('download')
+  await page.getByTestId('export-go').click()
+  const png = await readFile((await (await download).path())!, 'base64')
+  // The card's top left corner, where its line is: an empty box has one colour there.
+  const colours = await page.evaluate(async (png) => {
+    const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))]))
+    const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d')!
+    context.drawImage(picture, 0, 0)
+    const scale = picture.width / 364, { data } = context.getImageData(40 * scale, 40 * scale, 150 * scale, 30 * scale)
+    const seen = new Set<number>()
+    for (let i = 0; i < data.length; i += 4) seen.add(data[i])
+    return seen.size
+  }, png)
+  expect(colours).toBeGreaterThan(5)
+  await expect(page.locator('.ext-picture')).toHaveCount(0)
 })

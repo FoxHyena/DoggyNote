@@ -159,6 +159,17 @@ describe('private-board migration and authorization', () => {
       expect(await deniedChanges(db, owner, 'new', [{ id: 'private', patch: { [`label${token}`]: true } }])).toEqual(['private'])
     } finally { sql.close() }
   })
+  it('lets extension cards already on a board be moved and deleted after extensions are turned off', async () => {
+    const { sql, db } = fixture()
+    try {
+      const owner = await loadAccess(db, { id: 'new', isAdmin: false })
+      sql.prepare("INSERT INTO objects(id,kind,board_id,data,seq,updated_at) VALUES ('ext','card','private',?,1,1)").run(JSON.stringify({ id: 'ext', kind: 'card', type: 'extension', boardId: 'private', content: { extension: 'timer' } }))
+      expect(await deniedChanges(db, owner, 'new', [{ id: 'ext', patch: { x: 5 } }])).toEqual([])
+      expect(await deniedChanges(db, owner, 'new', [{ id: 'ext', patch: { deletedAt: 5 } }])).toEqual([])
+      expect(await deniedChanges(db, owner, 'new', [{ id: 'more', patch: { kind: 'card', type: 'extension', boardId: 'private', content: { extension: 'timer' } } }])).toEqual(['more'])
+      expect(await deniedChanges(db, owner, 'new', [{ id: 'more', patch: { kind: 'card', type: 'extension', boardId: 'private', content: { extension: 'timer' } } }], true)).toEqual([])
+    } finally { sql.close() }
+  })
   it('rejects nested columns and new relations to deleted cards', async () => {
     const { sql, db } = fixture()
     try {

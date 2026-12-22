@@ -6,6 +6,7 @@ import { API_BASE } from '../state/api.ts'
 import { camera, editingId, endEdit } from '../state/ui.ts'
 import { touch } from '../state/device.ts'
 import { claimFrame, isExtensionCard, isStopped, stopExtension, type ExtensionContent } from '../state/extensionFrames.ts'
+import { exporting } from '../state/export.ts'
 import { theme } from '../theme.ts'
 import { revealEditCaret } from '../canvas/Canvas.tsx'
 import './extension.css'
@@ -39,6 +40,8 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       <Frame />
       {/* WebKit sends touches into a frame even when it's inert with pointer-events: none. */}
       <Show when={!active()}><div class="ext-cover" /></Show>
+      {/* A picture of the board can't see inside the frame, so it shows the summary. The page keeps running underneath. */}
+      <Show when={exporting()}><p class="ext-summary ext-picture">{summary()}</p></Show>
     </Show>
   </div>
 
