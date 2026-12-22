@@ -1,3 +1,4 @@
+import { authFile } from './ports.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { multiplayerLoad } from './multiplayer-load.ts'
 
@@ -153,7 +154,7 @@ test('1,000 cards + 300 images: smooth pan and zoom, culled DOM, small heap @per
   const boardId = await seed(page)
 
   // A fresh device opens the board (pulls everything, nothing cached).
-  const ctx = await browser.newContext({ storageState: 'e2e/.auth/rex.json', viewport: { width: 1440, height: 900 } })
+  const ctx = await browser.newContext({ storageState: authFile(), viewport: { width: 1440, height: 900 } })
   const p = await ctx.newPage()
   const t0 = Date.now()
   await p.goto(`/#/b/${boardId}`)

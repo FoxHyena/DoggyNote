@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { cardByText, freshBoard } from './helpers.ts'
+import { cardByText, freshBoard, shareLoaded } from './helpers.ts'
 import { Fingers, note, seedCards } from './touch.ts'
 
 test.beforeEach(async ({ page }) => {
@@ -105,16 +105,17 @@ test('regrabbing a closing sheet cancels its old dismissal', async ({ page }) =>
   await finger.press(0, point)
   await finger.move(0, { ...point, y: point.y + 90 })
   await page.waitForTimeout(150)
+  // The exit takes 180ms and the grip is 28px high, so a busy machine could miss it. Hold the exit
+  // almost still from its first frame, and give it its speed back once the finger is on the grip.
+  await sheet.evaluate((el) => {
+    const animate = el.animate.bind(el)
+    el.animate = (...args) => { const exit = animate(...args); exit.playbackRate = 0.001; (window as unknown as { exit: Animation }).exit = exit; return exit }
+  })
   await finger.release(0)
-  // Slow the existing exit for a reliable hit on the moving 28px grip across
-  // the CDP round trip. The exit always lasts 180ms and travels the sheet's
-  // full height, so a taller sheet moves the grip faster. Motion remains
-  // enabled and the owner must cancel it.
-  await sheet.evaluate((el) => el.getAnimations().forEach((a) => a.updatePlaybackRate(0.05)))
-  await page.waitForTimeout(20)
   const b = (await sheet.getByTestId('sheet-grip').boundingBox())!
   const grab = { x: b.x + b.width / 2, y: b.y + 10 }
   await finger.press(0, grab)
+  expect(await page.evaluate(() => { const { exit } = window as unknown as { exit: Animation }; const state = exit.playState; exit.playbackRate = 1; return state })).toBe('idle')
   await finger.move(0, { ...grab, y: grab.y - 30 })
   await page.waitForTimeout(240)
   await expect(sheet).toBeAttached()
@@ -239,6 +240,7 @@ test('a scrolled Share sheet keeps its grip above the sticky close control', asy
   await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
   // A fresh board's short form can fit without scrolling. Add a real link
   // to exercise the overflowing list and keep the grip and Close reachable.
+  await shareLoaded(page)
   await sheet.getByTestId('create-share').tap()
   await expect(sheet.getByTestId('share-link')).toHaveCount(1)
   const content = sheet.locator('.share-content')

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { camera, freshBoard, waitForSync } from './helpers.ts'
 import { center, pinch, tapOn, touchDrag } from './touch.ts'
 import { cell, centerOf, columnGrip, grid, headerCells, input, rowGrip, seedTable, table } from './tables.ts'
+import { size } from './motion-helpers.ts'
 
 // iPad: a finger drives the grips, the resize strips and the menus; a finger over
 // a table that isn't being edited still pans the board, and pinch still zooms.
@@ -49,7 +50,7 @@ test('grips are 32px wide with 44px reach, and a tap on one selects the row', as
   await seedTable(page, COLS, PACK)
   await openEditing(page)
   const grip = rowGrip(page, 1)
-  expect((await grip.boundingBox())!.width).toBe(32)
+  expect((await size(grip)).width).toBe(32)
   const reach = await grip.evaluate((el) => { const s = getComputedStyle(el, '::after'); return el.getBoundingClientRect().height + 2 * -parseFloat(s.top) })
   expect(reach).toBeGreaterThanOrEqual(44)
   await tapOn(page, grip, { x: 16, y: 10 })
@@ -89,7 +90,7 @@ test('a finger on a boundary strip resizes the columns', async ({ page }) => {
   const widths = async () => page.evaluate(() => [...document.querySelectorAll('[data-type=table] thead th')].map((th) => th.getBoundingClientRect().width))
   const before = await widths()
   const strip = page.getByTestId('table-resize').first()
-  expect((await strip.boundingBox())!.width).toBe(16)
+  expect((await size(strip)).width).toBe(16)
   const at = await centerOf(strip)
   await touchDrag(page, at, { x: at.x + 50, y: at.y })
   const after = await widths()

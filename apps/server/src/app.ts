@@ -14,6 +14,7 @@ import { desktop } from './desktop.ts'
 import { isFetchableUrl, proxyImage, unfurl } from './unfurl.ts'
 import { conventions } from './conventions.ts'
 import { movies } from './movies.ts'
+import { push } from './push.ts'
 import { realtime } from './realtime.ts'
 import { extensionFrames } from './extensionFrames.ts'
 import { extensions } from './extensions.ts'
@@ -110,6 +111,7 @@ authed.route('/', sync)
 authed.route('/', stickers)
 authed.route('/', boardPreferences)
 authed.route('/', movies)
+authed.route('/', push)
 authed.route('/', conventions)
 authed.get('/unfurl', async (c) => {
   const target = isFetchableUrl(c.req.query('url') ?? '')

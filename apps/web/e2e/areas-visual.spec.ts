@@ -1,3 +1,4 @@
+import { authFile } from './ports.ts'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { devices, expect, test } from '@playwright/test'
@@ -19,7 +20,7 @@ test('canvas-area visual review captures light/dark, collapsed, menus, phone and
   await area.getByRole('button',{name:'Expand area',exact:true}).click()
   await area.getByTestId('area-add').click();await shot('add-menu-light');await page.keyboard.press('Escape')
   for(const [name,device] of [['phone','iPhone 15 Pro'],['tablet','iPad Pro 11']] as const){
-    const context=await browser.newContext({...devices[device],storageState:'e2e/.auth/rex.json',extraHTTPHeaders:{'x-doggynote-protocol':'4'}})
+    const context=await browser.newContext({...devices[device],storageState:authFile(),extraHTTPHeaders:{'x-doggynote-protocol':'4'}})
     try{
       const p=await context.newPage();await p.goto(`/#/b/${f.board}`)
       await expect(p.getByTestId('canvas')).toBeVisible()

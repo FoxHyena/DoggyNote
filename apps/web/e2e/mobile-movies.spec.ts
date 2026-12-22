@@ -58,3 +58,18 @@ test('opening the details of a tall card brings the details into view, above the
   await expect.poll(async () => (await details.boundingBox())!.y).toBeLessThan(room - 60)
   expect((await details.boundingBox())!.y).toBeGreaterThan(0)
 })
+
+test('the board sheet folds watched shows away in a column, and a tap opens them', async ({ page }) => {
+  const column = crypto.randomUUID()
+  const show = (title: string, order: number, watched: boolean) =>
+    ({ type: 'movie', w: 264, columnId: column, order, content: { kind: 'tv', tmdbId: 2000 + order, title, year: 2020, status: 'ok', watched } })
+  await seedCards(page, [{ id: column, type: 'column', w: 280, content: { title: 'TV' } }, show('Severance', 1, false), show('Bluey', 2, true)])
+  const titles = () => page.locator('.card-column [data-type=movie] [data-testid=movie-title]').allTextContents()
+  await expect.poll(titles).toEqual(['Severance', 'Bluey'])
+  await page.getByTestId('board-more').tap()
+  await page.getByTestId('board-hide-done').tap()
+  await expect(page.getByTestId('board-actions-menu')).toHaveCount(0)
+  await expect.poll(titles).toEqual(['Severance'])
+  await page.getByTestId('column-watched-toggle').tap()
+  await expect.poll(titles).toEqual(['Severance', 'Bluey'])
+})

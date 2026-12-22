@@ -46,6 +46,13 @@ it('round-trips to-do lists with done times and list options', () => {
   expect(agentObjectSchema.safeParse({ ...todo, content: { ...todo.content, items: [{ id: 'a', text: 'Walk', done: true, doneAt: 'yesterday' }] } }).success).toBe(false)
 })
 
+it('round-trips a board that folds done tasks away', () => {
+  const board = { id: 'board-1', kind: 'board', parentId: 'home', title: 'House', icon: 'paw', color: 'gold', createdAt: 1 }
+  expect(agentObjectSchema.safeParse(board).success).toBe(true)
+  expect(agentObjectSchema.safeParse({ ...board, hideDone: true }).success).toBe(true)
+  expect(agentObjectSchema.safeParse({ ...board, hideDone: 'yes' }).success).toBe(false)
+})
+
 it('takes movie cards that name their title, with or without fetched details', () => {
   const card = { id: 'film-1', kind: 'card', type: 'movie', boardId: 'board-1', x: 0, y: 0, w: 300, h: 162, z: 1, color: 'none', createdAt: 1 }
   expect(agentObjectSchema.safeParse({ ...card, content: { kind: 'movie', tmdbId: 157336, title: 'Interstellar', status: 'pending' } }).success).toBe(true)
@@ -64,4 +71,13 @@ it('accepts one-level area objects and rejects a nested area or conflicting colu
   expect(agentObjectSchema.safeParse({...area,areaId:'other'}).success).toBe(false)
   expect(agentObjectSchema.safeParse({...area,columnId:'col'}).success).toBe(false)
   expect(agentObjectSchema.safeParse({...note,areaId:'area',x:24,y:72}).success).toBe(true)
+})
+
+it('accepts a convention board tile as read back from a board', () => {
+  const tile = { id: 'tile-1', kind: 'card', type: 'board', boardId: 'board-1', x: 0, y: 0, w: 260, h: 170, z: 1, color: 'none', createdAt: 1 }
+  const edition = { id: 'good-dog-2027', name: 'Good Dog 2027', startDate: '2027-02-24', endDate: '2027-02-28', venue: 'Pack Hall', officialUrl: 'https://example.org/' }
+  expect(agentObjectSchema.safeParse({ ...tile, content: { boardId: 'con-1' } }).success).toBe(true)
+  expect(agentObjectSchema.safeParse({ ...tile, content: { boardId: 'con-1', conventionUrl: 'https://cons.fyi/good-dog-2027', edition, checkedAt: 5 } }).success).toBe(true)
+  expect(agentObjectSchema.safeParse({ ...tile, content: { boardId: 'con-1', conventionUrl: 'https://example.com/good-dog-2027' } }).success).toBe(false)
+  expect(agentObjectSchema.safeParse({ ...tile, content: { boardId: 'con-1', edition: { ...edition, endDate: '2027-02-01' } } }).success).toBe(false)
 })

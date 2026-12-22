@@ -1,3 +1,4 @@
+import { authFile } from './ports.ts'
 import { readdirSync, readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { chooseAppearance } from './helpers.ts'
@@ -162,7 +163,7 @@ for (const width of [360, 720, 1440]) {
 }
 
 test.describe('signed in', () => {
-  test.use({ storageState: 'e2e/.auth/rex.json' })
+  test.use({ storageState: authFile() })
 
   test('the account menu links to the guides in a new tab', async ({ page }) => {
     await page.goto('/')

@@ -6,6 +6,8 @@ import { waitForSync } from './helpers.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { MOD, addNote, at, camera, cardByText, clickEmpty, dragBy, freshBoard } from './helpers.ts'
 
+test.use({ deviceScaleFactor: 2 }) // Sizes here depend on the screen's density.
+
 test.beforeEach(async ({ page }) => {
   await freshBoard(page)
 })

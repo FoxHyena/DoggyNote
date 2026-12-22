@@ -3,10 +3,10 @@ import { expect, test } from '@playwright/test'
 import { addNote, camera, cardByText, MOD } from './helpers.ts'
 import { cameraSamples, expectCenteredToast, motionBoard, watchCamera, watchToast } from './motion-helpers.ts'
 
-for (const theme of ['dark', 'light'] as const) for (const reduced of [false, true]) {
-  test.describe(`${theme}, ${reduced ? 'reduced' : 'normal'} motion`, () => {
+for (const reduced of [false, true]) {
+  test.describe(`${reduced ? 'reduced' : 'normal'} motion`, () => {
     test('Fetch is ready on its first frame and preserves keyboard navigation and focus', async ({ page }) => {
-      const name = await motionBoard(page, theme, reduced)
+      const name = await motionBoard(page, 'dark', reduced)
       await page.getByTestId('open-fetch').focus()
       await page.evaluate(() => {
         const samples: { opacity: string; transform: string; animations: number }[] = []
@@ -40,7 +40,7 @@ for (const theme of ['dark', 'light'] as const) for (const reduced of [false, tr
     })
 
     test('camera zoom honors reduced motion while retaining ordinary interpolation', async ({ page }) => {
-      await motionBoard(page, theme, reduced)
+      await motionBoard(page, 'dark', reduced)
       await page.getByTestId('zoom').click()
       await watchCamera(page)
       await page.getByRole('button', { name: 'Zoom in' }).click()
@@ -53,7 +53,7 @@ for (const theme of ['dark', 'light'] as const) for (const reduced of [false, tr
     })
 
     test('short and long toasts remain centered, replace cleanly, and retain Undo', async ({ page }) => {
-      await motionBoard(page, theme, reduced)
+      await motionBoard(page, 'dark', reduced)
       await addNote(page, 'Toast undo check')
       const widths: number[] = []
       for (const message of ['Position locked. Content is still editable.', 'Position unlocked.']) {

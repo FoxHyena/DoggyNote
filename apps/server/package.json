@@ -7,7 +7,7 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc -p .",
     "create-user": "node --experimental-strip-types --no-warnings scripts/create-user.ts",
-    "e2e:serve": "./scripts/e2e-serve.sh",
+    "e2e:serve": "node scripts/e2e-serve.mjs",
     "db:migrate": "wrangler d1 migrations apply doggynote --remote",
     "deploy:all": "./scripts/deploy.sh"
   },
