@@ -13,16 +13,45 @@ export const extensionFrames = new Hono<AppEnv>()
  */
 export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'; webrtc 'block'; require-trusted-types-for 'script'; trusted-types 'none'"
 
-/** What a starter kit would provide: the handshake, theme colours, Escape, pinch, and where the focused field is. */
+/**
+ * What a starter kit would provide.
+ *  - dn.set({ name: value }, summary): save values. Each is kept and shared on its own, so save together
+ *    (as one value) whatever must change together. null or undefined removes one.
+ *  - dn.broadcast(message): tell everyone else with this card open, now. Never saved. dn.onMessage gets theirs.
+ *  - dn.now(): the time, the same for everyone.
+ * It also does the handshake, theme colours, Escape, pinch, and where the focused field is.
+ */
 const BRIDGE = `
-const dn = { data: {}, active: false, on: () => {}, send: () => {} }
+// Sent before the card has answered: kept until it does.
+const early = []
+// What this page set and the card hasn't confirmed yet. Shown over whatever arrives meanwhile, or quick presses would be counted from an old value.
+const own = new Map()
+let sets = 0
+const put = (k, v) => { if (v === null) delete dn.data[k]; else dn.data[k] = v }
+const dn = {
+  data: {}, active: false, clock: 0, on: () => {}, onMessage: () => {}, send: (m) => { early.push(m) },
+  now: () => Date.now() + dn.clock,
+  set(values, summary) {
+    const data = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v ?? null])), n = ++sets
+    dn.send({ type: 'set', data, summary, n })
+    for (const [k, v] of Object.entries(data)) { own.set(k, { n, v }); put(k, v) }
+    dn.on()
+  },
+  broadcast: (data) => dn.send({ type: 'live', data }),
+}
 addEventListener('message', (e) => {
   if (e.source !== parent || e.data?.dn !== 'init' || !e.ports[0]) return
   const port = e.ports[0]
   dn.send = (m) => port.postMessage(m)
+  for (const m of early.splice(0)) dn.send(m)
   const take = (m) => {
+    if ('live' in m) return dn.onMessage(m.live, m.from)
+    if ('clock' in m) dn.clock = m.clock
     if (m.theme) for (const [k, v] of Object.entries(m.theme)) document.documentElement.style.setProperty('--' + k, v)
-    if ('data' in m) dn.data = m.data
+    if ('data' in m) {
+      dn.data = m.data
+      for (const [k, { n, v }] of own) { if (n <= (m.seen ?? Infinity)) own.delete(k); else put(k, v) }
+    }
     if ('active' in m) dn.active = m.active
     dn.on()
   }
@@ -68,9 +97,25 @@ addEventListener('DOMContentLoaded', () => {
   const n = document.getElementById('n'), name = document.getElementById('name')
   const draw = () => { n.textContent = dn.data.count ?? 0; if (document.activeElement !== name) name.value = dn.data.name ?? '' }
   dn.on = draw
-  const set = (d) => { dn.data = { ...dn.data, ...d }; draw(); dn.send({ type: 'set', data: dn.data, summary: (dn.data.count ?? 0) + ' good dogs' }) }
-  document.getElementById('add').onclick = () => set({ count: (dn.data.count ?? 0) + 1 })
-  name.oninput = () => set({ name: name.value })
+  document.getElementById('add').onclick = () => { const count = (dn.data.count ?? 0) + 1; dn.set({ count }, count + ' good dogs') }
+  name.oninput = () => dn.set({ name: name.value })
+})
+`),
+  // A timer everyone shares. It saves when it ends, not each second, so a whole run costs a save or two.
+  timer: page('<p id="left" role="timer" style="font-size:32px;margin:0 0 8px;font-variant-numeric:tabular-nums"></p><button id="go"></button> <button id="more">+1 min</button> <button id="reset">Reset</button>', `
+addEventListener('DOMContentLoaded', () => {
+  const START = 5 * 60000, by = (id) => document.getElementById(id)
+  // One value, because its parts only make sense together.
+  const timer = () => dn.data.timer ?? { endsAt: null, left: START }
+  const left = () => { const t = timer(); return t.endsAt ? Math.max(0, t.endsAt - dn.now()) : t.left }
+  const clock = (ms) => { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') }
+  const save = (endsAt, left) => dn.set({ timer: { endsAt, left } }, endsAt ? 'Timer running' : 'Timer: ' + clock(left))
+  const draw = () => { by('left').textContent = clock(left()); by('go').textContent = timer().endsAt && left() ? 'Pause' : 'Start' }
+  dn.on = draw
+  setInterval(draw, 250)
+  by('go').onclick = () => timer().endsAt && left() ? save(null, left()) : save(dn.now() + (left() || START), null)
+  by('more').onclick = () => timer().endsAt ? save(dn.now() + left() + 60000, null) : save(null, left() + 60000)
+  by('reset').onclick = () => save(null, START)
 })
 `),
   // Tries everything an extension must not be able to do, and reports what happened.

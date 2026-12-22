@@ -12,6 +12,7 @@ import { boardId, camera, editingId, selection, setCamera, viewport } from './ui
 import * as doc from './doc.ts'
 import { setRoomLive, syncNow, syncState } from './sync.ts'
 import { rectOf } from '../canvas/layout.ts'
+import { connectRoom, fromRoom, setClockOffset } from './extensionFrames.ts'
 
 const [room, setRoom] = createStore<{ members: LivePresence[] }>({ members: [] })
 export const members = () => room.members
@@ -170,9 +171,10 @@ export function installRealtime() {
         ws.onclose = failed; ws.onerror = () => ws.close()
         ws.onmessage = (message) => {
           if (current !== generation) return
-          let event: RoomEvent | { type: 'ready'; sessionId: string }
+          let event: RoomEvent | { type: 'ready'; sessionId: string; now?: number }
           try { event = JSON.parse(message.data) } catch { return }
-          if (event.type === 'ready') { setSelfSession(event.sessionId); setLiveState('live'); schedulePresence(); void syncNow() }
+          if (event.type === 'ready') { if (event.now) setClockOffset(event.now - Date.now()); setSelfSession(event.sessionId); setLiveState('live'); schedulePresence(); void syncNow() }
+          if (event.type === 'ext') fromRoom(event)
           if (event.type === 'changed') {
             window.dispatchEvent(new Event('doggynote:board-changed'))
             const start = performance.now()
@@ -220,12 +222,13 @@ export function installRealtime() {
     })
     createEffect(on([theme, () => user()?.displayName, () => user()?.personColor], () => { updateAwareness(); schedulePresence() }))
     const heartbeat = setInterval(schedulePresence, 10_000)
+    connectRoom((frame) => { if (socket?.readyState === WebSocket.OPEN && selfSession()) socket.send(frame) })
     window.addEventListener('pointermove', move); window.addEventListener('pointerdown', manual, true); window.addEventListener('wheel', manual, true); window.addEventListener('keydown', key, true)
     window.addEventListener('pointerup', finishGesture); window.addEventListener('pointercancel', finishGesture)
     document.addEventListener('visibilitychange', visibility); window.addEventListener('online', visibility); window.addEventListener('offline', visibility); document.addEventListener('pointerleave', leave)
     window.addEventListener('blur', blur); window.addEventListener('focus', focus)
     onCleanup(() => {
-      disconnect(); transientOff(); outOff(); clearInterval(heartbeat); if (sendTimer) clearTimeout(sendTimer); sendTimer = null
+      disconnect(); connectRoom(null); transientOff(); outOff(); clearInterval(heartbeat); if (sendTimer) clearTimeout(sendTimer); sendTimer = null
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerdown', manual, true); window.removeEventListener('wheel', manual, true); window.removeEventListener('keydown', key, true)
       window.removeEventListener('pointerup', finishGesture); window.removeEventListener('pointercancel', finishGesture)
       document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', visibility); window.removeEventListener('offline', visibility); document.removeEventListener('pointerleave', leave)

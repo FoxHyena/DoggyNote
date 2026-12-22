@@ -12,7 +12,8 @@ import { seedCards } from './touch.ts'
 const card = (page: Page) => page.getByTestId('extension-card').first()
 const frame = (page: Page) => page.frameLocator('[data-testid=extension-frame]').first()
 const ready = (page: Page) => expect(page.locator('[data-testid=extension-frame][data-ready]').first()).toBeAttached()
-const seed = (page: Page, content: object, extra: object[] = []) => seedCards(page, [{ type: 'extension', x: 40, y: 40, w: 300, content }, ...extra] as never)
+const seed = (page: Page, { data = {}, ...content }: { data?: Record<string, unknown>; [k: string]: unknown }, extra: object[] = []) =>
+  seedCards(page, [{ type: 'extension', x: 40, y: 40, w: 300, content, fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [`ext_${k}`, v])) }, ...extra] as never)
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('doggynote.proto.extensions', '1'))
@@ -196,7 +197,7 @@ test('only so many frames run at once; the rest show their summary', async ({ pa
   await expect(page.getByTestId('extension-summary')).toHaveCount(2)
 })
 
-declare const dn: { data: Record<string, unknown>; send: (message: object) => void }
+declare const dn: { data: Record<string, unknown>; send: (message: object) => void; set: (values: object, summary?: string) => void }
 const inside = (page: Page) => page.frames().find((f) => f.url().includes('/extension-frames/counter'))!
 
 for (const how of ['Escape', 'a press on the board'] as const) {
@@ -206,7 +207,7 @@ for (const how of ['Escape', 'a press on the board'] as const) {
     await inside(page).evaluate(() => {
       const field = document.getElementById('name') as HTMLInputElement
       field.oninput = null
-      field.onchange = () => dn.send({ type: 'set', data: { ...dn.data, name: field.value } })
+      field.onchange = () => dn.set({ name: field.value })
     })
     const name = frame(page).getByLabel('Name')
     await card(page).dblclick()

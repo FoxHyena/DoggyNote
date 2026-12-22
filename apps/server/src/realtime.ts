@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { livePoint, presenceInput, type LivePoint, type LivePresence, type RoomEvent } from '@doggynote/core'
+import { EXTENSION_FRAME, livePoint, presenceInput, type LivePoint, type LivePresence, type RoomEvent } from '@doggynote/core'
 import type { AppEnv, Env, User } from './env.ts'
 import { requireUser } from './auth.ts'
 import { loadAccess } from './access.ts'
@@ -42,6 +42,11 @@ export class BoardRoom {
   private changing: Promise<void> | null = null
   private presenceChanging: Promise<void> | null = null
   private presenceVersion = 0
+  /** Extension messages are passed on one at a time, in the order they came. */
+  private relaying: Promise<void> = Promise.resolve()
+  private relayChecked = 0
+  private relayCards = new Set<string>()
+  private relayRate = new WeakMap<WebSocket, { start: number; count: number }>()
   private permissions = new Map<string, { revision: number; read: boolean; edit: boolean }>()
   constructor(private ctx: DurableObjectState, private env: Env) {}
   async fetch(request: Request): Promise<Response> {
@@ -162,9 +167,14 @@ export class BoardRoom {
       a = { hash: ticket.hash, board: ticket.board, seen: Date.now(), last: 0, member: { sessionId: crypto.randomUUID(), userId: ticket.user.id, username: ticket.user.username, displayName: ticket.user.displayName ?? null, avatarId: ticket.user.avatarId ?? null, personColor: ticket.user.personColor ?? null, canEdit: ticket.canEdit, pointer: null, selection: [], editing: null, camera: { x: 0, y: 0, zoom: 1 }, width: 1, height: 1, previews: [], caret: null } }
       if (!await this.authorized(a)) { closeSocket(socket, 1008, 'Access changed'); return }
       socket.serializeAttachment(a)
-      try { socket.send(JSON.stringify({ type: 'ready', sessionId: a.member.sessionId })) } catch { return }
+      try { socket.send(JSON.stringify({ type: 'ready', sessionId: a.member.sessionId, now: Date.now() })) } catch { return }
       await this.broadcast()
       return
+    }
+    if (data.type === 'ext') {
+      // No alarm and nothing stored, so a message costs no database write.
+      this.relaying = this.relaying.then(() => this.relay(socket, a, data, raw.length)).catch(() => { console.warn('[live] relay_failed') })
+      return this.relaying
     }
     // Presence is a budget per second, not a minimum gap: clients send at most every
     // 75ms, but network and CPU delays bunch frames, and dropping one loses the newest
@@ -201,6 +211,36 @@ export class BoardRoom {
       await this.broadcast({ type: 'ping', source: a.member.sessionId, point: data.point })
     }
     await this.ctx.storage.setAlarm(Date.now() + 15_000)
+  }
+  /**
+   * Pass an extension's message to everyone else on the board (prototype: DEV_DIAG only).
+   * Who may send and receive is checked at most once a second rather than per message,
+   * so someone who loses access stops getting these within a second.
+   */
+  private async relay(socket: WebSocket, a: Attachment, data: Record<string, unknown>, size: number) {
+    const { id, messages } = data
+    if (this.env.DEV_DIAG !== '1' || typeof id !== 'string' || !Array.isArray(messages) || size > EXTENSION_FRAME.bytes) return
+    const now = Date.now()
+    let rate = this.relayRate.get(socket)
+    if (!rate || now - rate.start >= 1000) this.relayRate.set(socket, rate = { start: now, count: 0 })
+    if (++rate.count > EXTENSION_FRAME.perSecond) return
+    if (now - this.relayChecked >= 1000) {
+      await this.peers()
+      this.relayChecked = Date.now()
+      this.relayCards.clear()
+    }
+    if (socket.readyState !== WebSocket.OPEN || !this.permissions.get(`${a.board}:${a.member.userId}`)?.edit) return
+    if (!this.relayCards.has(id)) {
+      const card = await this.env.DB.prepare("SELECT 1 FROM objects WHERE id=?1 AND board_id=?2 AND json_extract(data,'$.type')='extension' AND COALESCE(json_extract(data,'$.deletedAt'),0)=0 AND COALESCE(json_extract(data,'$.purged'),0)=0").bind(id, a.board).first()
+      if (!card) return
+      this.relayCards.add(id)
+    }
+    const message = JSON.stringify({ type: 'ext', id, from: a.member.sessionId, messages } satisfies RoomEvent)
+    for (const other of this.ctx.getWebSockets()) {
+      const to = other.deserializeAttachment() as Attachment | null
+      if (other === socket || other.readyState !== WebSocket.OPEN || !to?.member || !this.permissions.get(`${to.board}:${to.member.userId}`)?.read) continue
+      try { other.send(message) } catch { closeSocket(other) }
+    }
   }
   async webSocketClose(socket: WebSocket) { closeSocket(socket); await this.broadcast() }
   async webSocketError(socket: WebSocket) { closeSocket(socket); await this.broadcast() }

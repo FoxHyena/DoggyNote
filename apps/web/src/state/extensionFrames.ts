@@ -1,4 +1,5 @@
 import { createSignal, type Accessor } from 'solid-js'
+import { EXTENSION_FRAME, type RoomEvent } from '@doggynote/core'
 
 // PROTOTYPE (docs/extensions-prototype.md): cards that run a sandboxed page.
 // Off unless switched on for this browser or built in, so a synced card does nothing elsewhere.
@@ -7,7 +8,8 @@ const read = (key: string) => { try { return localStorage.getItem(key) } catch {
 export const extensionsOn = import.meta.env.VITE_PROTO_EXTENSIONS === '1' || read('doggynote.proto.extensions') === '1'
 export const isExtensionCard = (c: { type: string } | null | undefined) => extensionsOn && c?.type === 'extension'
 
-export type ExtensionContent = { extension: string; query?: string; summary?: string; height?: number; data?: Record<string, unknown> }
+/** `summary` is what to show until the extension saves one of its own. */
+export type ExtensionContent = { extension: string; query?: string; summary?: string; height?: number }
 
 // Every live frame costs memory and frame time, so only this many run at once.
 // The rest show their summary and start as slots free up.
@@ -50,4 +52,55 @@ if (extensionsOn) document.addEventListener('focusin', (e) => { if (!(e.target i
 export function stopExtension(extension: string) {
   setStopped((s) => new Set(s).add(extension))
   if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true })
+}
+
+// ---- saving ---------------------------------------------------------------------
+
+/**
+ * How long to wait before the next save. Quick use goes straight through; a page that saves in a
+ * loop slows to one every two seconds, so it can't use up the day's free database writes.
+ */
+export function saveBudget(burst = 30, refillMs = 2000, gapMs = 200) {
+  let tokens = burst, at = 0, last = -Infinity
+  const refill = (now: number) => { tokens = Math.min(burst, tokens + (now - at) / refillMs); at = now }
+  return {
+    wait(now: number) {
+      refill(now)
+      return Math.ceil(Math.max(last + gapMs - now, tokens >= 1 ? 0 : (1 - tokens) * refillMs, 0))
+    },
+    spend(now: number) { refill(now); tokens = Math.max(0, tokens - 1); last = now },
+  }
+}
+/** One for the whole app: only one card is in use at a time. */
+export const saves = saveBudget()
+
+// ---- live messages, through the board's room ------------------------------------
+// Set up by realtime.ts. They reach whoever has the card open now, and are never saved.
+
+/** Server time minus this device's, so a shared timer ends at the same moment for everyone. */
+export const [clockOffset, setClockOffset] = createSignal(0)
+type Listener = (messages: unknown[], from: string) => void
+const listeners = new Map<string, Listener>()
+let room: ((frame: string) => void) | null = null
+export const connectRoom = (send: ((frame: string) => void) | null) => { room = send }
+export const fromRoom = (event: Extract<RoomEvent, { type: 'ext' }>) => listeners.get(event.id)?.(event.messages, event.from)
+export function onRoomMessages(id: string, listener: Listener) {
+  listeners.set(id, listener)
+  return () => { if (listeners.get(id) === listener) listeners.delete(id) }
+}
+
+const BATCH_MS = 50
+let batch: { id: string; json: string[]; size: number } | null = null
+const frameOf = (b: { id: string; json: string[] }) => `{"type":"ext","id":${JSON.stringify(b.id)},"messages":[${b.json.join(',')}]}`
+/** Sent together every 50 ms, so a fast page stays within the room's limit. What doesn't fit is dropped. */
+export function tellRoom(id: string, json: string) {
+  if (batch && batch.id !== id) flushRoom()
+  if (!batch) { batch = { id, json: [], size: frameOf({ id, json: [] }).length }; setTimeout(flushRoom, BATCH_MS) }
+  if (batch.size + json.length + 1 > EXTENSION_FRAME.bytes) return
+  batch.json.push(json)
+  batch.size += json.length + 1
+}
+function flushRoom() {
+  if (batch?.json.length) room?.(frameOf(batch))
+  batch = null
 }

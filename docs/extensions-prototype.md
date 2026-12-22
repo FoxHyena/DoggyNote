@@ -9,7 +9,8 @@ Nothing here reaches users. The test pages are served, and the `extension` card 
 - `ExtensionCard.tsx` loads the page in `<iframe sandbox="allow-scripts">`, so it has an origin of its own: no cookies, storage or access to the app.
 - The page talks to its card over a `MessagePort`. It gets the theme and its own data. It can write (32 KB at most) only while the person is using the card, and for half a second after, so a field that saves on change isn't lost.
 - Double-click or double-tap to use it; Escape or a press on the board to leave. One session of use is one undo step.
-- While one is in use, the others don't run (see 5 below).
+- Everyone with the board open sees changes live, and several people can use one card at once ("Using one together" below).
+- While one is in use, the others on that person's screen don't run (see 5 below).
 - A cap on live frames (`claimFrame`). Cards over the cap show their text summary. The one being used always runs, and takes an idle card's place if the cap is reached.
 
 ## What we learned
@@ -25,8 +26,43 @@ Nothing here reaches users. The test pages are served, and the `extension` card 
 5. **An idle page could read what you type elsewhere.** `inert` doesn't stop it calling `focus()`. In Chromium a hostile idle card caught text typed into an ordinary note; in iOS Safari it caught text typed into another extension. Headless WebKit showed neither. Two rules close it in what we tested:
    - While an extension is in use, the others are unloaded. Focus moving from one frame to another is invisible to the app, so it can't be caught any other way.
    - An extension that takes focus while idle is stopped until reload, and the keyboard goes back where it was. This reacts after the fact, so a key could still slip through; none did in the tests.
-   - Decided since: a page runs only while it's in use, and anything that must carry on runs in the background instead (below). The prototype doesn't do this yet; it still runs idle pages.
+   - Whether an idle page may run changed again: see "Running while you're only looking" below.
 6. **The board can't see a text cursor inside a frame**, so on a phone the keyboard covered the field being typed in. The page now reports where its field is, limited to its own card, and the board pans to it. That belongs in the starter kit.
+
+## Using one together
+
+An extension should feel like a small app that several people share. There are two ways for its page to share something, plus a clock.
+
+**Saved values: `dn.set({ name: value }, summary)`.** For anything that should still be there tomorrow.
+
+- Each value is a field of its own on the card (`ext_<name>`), saved and synced separately, like a table's cells. Two people changing different values at the same moment both keep their change. Values that only make sense together should be saved as one.
+- Two people changing the *same* value at the same moment: the last one wins. Two "+1" presses at once can count as one.
+- Undo takes back only what you changed yourself, and only as far as the last change someone else made to that value.
+- At most 64 values and 32 KB per card. The server refuses more than twice that, and refuses these fields on any other type of card.
+- Quick use saves at once. A page that saves in a loop slows to one save every two seconds, so it can't use up the day's free database writes. Its latest value is always kept.
+
+**Live messages: `dn.broadcast(message)` and `dn.onMessage(message, from)`.** For cursors, drawing as it happens, and games.
+
+- They go through the board's existing live connection to everyone else with the card open, and are never saved. Someone who opens the card later doesn't get them.
+- Only someone who's using the card and can edit the board can send. Everyone looking at it receives them.
+- `from` tells senders apart. It isn't a name: the page isn't told who anyone is.
+- Messages go out together every 50 ms, up to 8 KB at a time. What doesn't fit is dropped. The server passes on at most 30 of these a second per person, and checks who may send and receive at most once a second, so someone removed from the board stops getting them within about a second.
+
+**The clock: `dn.now()`.** The server's time, so a shared timer ends at the same moment for everyone, even when someone's clock is wrong. The `timer` test page saves when the timer *ends*, not each second, so a whole run costs a save or two.
+
+### Running while you're only looking (proposed)
+
+The earlier decision was that a page runs only while it's in use. That would freeze a shared timer or game for everyone who's watching. Instead, running while visible becomes a permission of its own, given per extension by the admin who approves it. An extension without it shows its summary until it's used.
+
+The limit of 8 at once stays, and so does stopping one that takes the keyboard while idle. While you use one extension, the others on your screen still pause. The prototype lets every page run while visible; the permission itself comes with the approval step.
+
+### Cost on the free plan
+
+- **Saved values** are ordinary card saves, limited as above. The free plan allows 100,000 written rows a day.
+- **Live messages** use no database writes. Cloudflare counts 20 incoming messages as one request, out of 100,000 a day, and doesn't count outgoing ones. One person sending constantly uses about one request a second, or 3,600 an hour: four people playing for three hours use about 43,000. While messages flow, the once-a-second check also reads a few database rows.
+- A room that's open and busy counts towards Cloudflare's daily running time, whether or not an extension is using it.
+
+Going over the limit isn't billed. Live updates and other requests fail until midnight UTC.
 
 ## Where extensions are served (decided 2026-12-21, not built)
 
@@ -36,7 +72,7 @@ Rule 11 in `CLAUDE.md` says uploaded files never run as pages. The maintainer ag
 - The frame stays sandboxed, without `allow-same-origin`, and keeps the CSP and Trusted Types rules above.
 - Every other uploaded file is still only a download.
 
-The prototype's two test pages come from the app's own address, which is fine only because they're hard-coded and off in production. The address itself isn't chosen. The app's `frame-src` (the site's `_headers` and `tauri.conf.json`) will need to allow it.
+The prototype's test pages come from the app's own address, which is fine only because they're hard-coded and off in production. The address itself isn't chosen. The app's `frame-src` (the site's `_headers` and `tauri.conf.json`) will need to allow it.
 
 ## Running in the background (decided, not built)
 
@@ -45,7 +81,7 @@ For running timers and notifications, an extension on a board can ask to run in 
 - **Each person decides for themselves**, per board and extension, and can take it back. It runs only for people who approved it, whether or not that board is open. Everyone else sees the card's summary. It stops when someone loses access to the board, or the extension is removed or switched off.
 - **It runs as a worker, not a page.** A worker has no page, so it can't take the keyboard. In a quick test (headless WebKit and Chromium, not in this branch), a worker inside a sandboxed frame kept its timers running and couldn't reach the network, storage, cookies or WebRTC, and typing in the app was untouched. It still needs checking in the Mac app and iOS Safari.
 - **DoggyNote does the visible part.** The extension says "a timer started at 14:05" or "notify at 15:00"; the app draws the running time and shows the notification. The worker can't show one itself.
-- **It can't change shared data.** Several people may be running the same code at once, so each change would be made several times.
+- **It can't change shared data.** Several people may be running the same code at once, so each change would be made several times. The same goes for an idle page: it can only show changes, not make them.
 - **DoggyNote open on another board:** the worker keeps running. macOS paused the test app's page while its window was covered. Tauri's `backgroundThrottling: "disabled"` should prevent that on macOS 14 and later, but it's untested, and so is its battery cost. Phones will still pause it.
 - **DoggyNote closed:** no extension code can run on that device. The server keeps the times the extension already asked for and sends the notification itself. It doesn't run extension code for this, because a saved time does the job. Running code there is a separate, later option (below).
   - Phones and browsers can get these by web push (on iPhone, only once DoggyNote is on the Home Screen). None of this exists yet.

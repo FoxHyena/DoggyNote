@@ -7,7 +7,7 @@ import {
   changesPosition,
   positionLocks,
   isAreaItem, isArea,
-  isTableField, TASK_FIELD,
+  isExtensionField, isTableField, TASK_FIELD,
   diff,
   type Board,
   type Card,
@@ -520,6 +520,27 @@ export function commitFrom(snapshot: Record<Id, Partial<Obj>>): boolean {
   return true
 }
 
+/** Is this still the newest undo step? */
+export const isNewestStep = (step: Transaction) => undoStack.peek() === step
+
+/**
+ * An undo step for values already saved with `checkpoint`. Leaves out any that someone else has changed since.
+ * Takes the place of `last`, an earlier step of the same edit, if that's still the newest.
+ */
+export function remember(id: Id, before: Record<string, unknown>, after: Record<string, unknown>, last?: Transaction): Transaction | undefined {
+  const now = state.objs[id] as unknown as Record<string, unknown> | undefined
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  const keys = Object.keys(after).filter((k) => !same(before[k], after[k]) && same(now?.[k], after[k]))
+  if (!canWriteObject(get(id))) return last
+  if (last && isNewestStep(last)) { undoStack.dropTop(); historyChanged() }
+  if (!keys.length) return
+  const pick = (from: Record<string, unknown>) => Object.fromEntries(keys.map((k) => [k, from[k] ?? null])) as Partial<Obj>
+  const step: Transaction = [{ id, before: pick(before), after: pick(after) }]
+  undoStack.push(step)
+  historyChanged()
+  return step
+}
+
 /** Snapshot the given keys of an object (deep-cloned) for a later `commitFrom`. */
 export function snapshot(id: Id, keys: string[]): Partial<Obj> {
   const o = unwrap(state.objs[id]) as unknown as Record<string, unknown>
@@ -539,7 +560,7 @@ function historyAllowed(tx: Transaction): boolean {
     // put back a value over what someone else has since written to that same field.
     const now = current as unknown as Record<string, unknown>, expected = change.before as Record<string, unknown>
     const unchanged = (key: string) => JSON.stringify(now[key] ?? null) === JSON.stringify(expected[key] ?? null)
-    return [...POSITION_FIELDS, 'h'].every((key) => !(key in change.after) || unchanged(key)) && Object.keys(change.after).every((key) => !(isTableField(key) || TASK_FIELD.test(key)) || unchanged(key))
+    return [...POSITION_FIELDS, 'h'].every((key) => !(key in change.after) || unchanged(key)) && Object.keys(change.after).every((key) => !(isTableField(key) || TASK_FIELD.test(key) || isExtensionField(key)) || unchanged(key))
   })
 }
 
