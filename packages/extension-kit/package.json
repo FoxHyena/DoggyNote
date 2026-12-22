@@ -1,0 +1,11 @@
+{
+  "name": "@doggynote/extension-kit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

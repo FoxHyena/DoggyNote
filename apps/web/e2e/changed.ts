@@ -27,6 +27,7 @@ export const TOPICS: [files: RegExp, specs?: RegExp][] = [
   [/collaboration|multiplayer|realtime|presence/i, /multiplayer/],
   [/push|notif/i, /push/],
   [/convention/i, /convention/],
+  [/extension/i],
   [/toybox|board-?inbox/i, /toybox|inbox/],
   [/favourite|boardPref/i, /favourite/],
   [/navigation|boardLists|sharedBoards/i, /navigation|board-search/],

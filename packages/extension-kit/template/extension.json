@@ -1,0 +1,6 @@
+{
+  "id": "template",
+  "name": "Template",
+  "height": 180,
+  "main": "index.js"
+}

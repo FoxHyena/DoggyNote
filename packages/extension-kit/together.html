@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Extension preview</title>
+<style>
+  :root { color-scheme: light dark; font: 13px/1.4 system-ui; }
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 1fr 1fr; gap: 1px; background: color-mix(in srgb, CanvasText 20%, Canvas); }
+  header { grid-column: 1 / -1; padding: 8px 12px; background: Canvas; color: CanvasText; }
+  pre { margin: 8px 0 0; max-height: 40vh; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+  section { display: grid; grid-template-rows: auto 1fr; min-width: 0; background: Canvas; }
+  h2 { margin: 0; padding: 6px 12px; font-size: 13px; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; }
+  @media (max-width: 700px) { body { grid-template: auto 1fr 1fr / 1fr; } }
+</style>
+<header><span id="status" role="status"></span><pre id="error" role="alert" hidden></pre></header>
+<script>
+  const show = () => { for (const { name, address } of PEOPLE) {
+    const pane = document.createElement('section'), title = document.createElement('h2'), app = document.createElement('iframe')
+    title.textContent = name
+    app.title = name
+    app.src = address
+    pane.append(title, app)
+    document.body.append(pane)
+  } }
+  const status = document.getElementById('status'), error = document.getElementById('error')
+  let shown = false, gone = false
+  const events = new EventSource('/events')
+  events.onmessage = ({ data }) => {
+    const news = JSON.parse(data)
+    // Started again since: the boards in here are from the last run.
+    if (gone) return location.reload()
+    if (news.ready && !shown) { shown = true; show() }
+    status.textContent = news.error ? 'This didn’t build. Still showing the last version that did.' : news.status
+    error.textContent = news.error
+    error.hidden = !news.error
+  }
+  events.onerror = () => { gone = true; status.textContent = 'The preview has stopped. Run pnpm extension:dev again.' }
+</script>
+</html>

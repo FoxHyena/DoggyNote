@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./agent": "./src/agent.ts",
-    "./chat": "./src/chat.ts"
+    "./chat": "./src/chat.ts",
+    "./extension": "./src/extension.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

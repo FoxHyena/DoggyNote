@@ -17,7 +17,12 @@ Nothing here reaches users until the site sets `EXTENSIONS_URL` (see "Publishing
 
 1. **An idle frame needs a cover over it.** `inert` and `pointer-events: none` stop the mouse, but WebKit still sent real touches into the frame, and the board never saw them. Simulated swipes in Playwright hid this; real taps showed it.
 2. **The sandbox and CSP alone don't stop the page reaching the internet.** WebRTC isn't covered by `default-src 'none'`. Removing it from the page isn't enough, because a script in a `srcdoc` child frame gets a fresh copy: packets left the browser in both engines.
-   Trusted Types (`require-trusted-types-for 'script'; trusted-types 'none'`) closed that route in the versions tested. It also forbids `innerHTML` in extensions.
+   Trusted Types closed that route in the versions tested. At first the rule was `trusted-types 'none'`, which also forbade `innerHTML` and so most frameworks. Now the page has one policy of ours (`GUARD` in `extensionPage.ts`) that lets ordinary markup through and refuses any that could make such a frame. Attacking both rules in Chromium and WebKit showed three things to keep:
+   - **`XSLTProcessor` is removed.** It makes elements without asking Trusted Types, so it got past the stricter rule too.
+   - **`window.trustedTypes` is removed.** Through `defaultPolicy` a page could have markup approved as harmless, then use it to start a frame.
+   - **Only named ways in are allowed** (`innerHTML` and the like). `document.write` takes markup in pieces that each look harmless, and XML can hide a tag in an entity.
+
+   `extension-kit.spec.ts` tries 33 ways around it. Some limits of Trusted Types remain:
    - It doesn't cover markup in the page's own HTML. So a package should be **one script file that our page loads**, not an HTML file.
    - A browser without Trusted Types keeps the gap, so admin review of uploads still matters.
 3. **The app's own CSP has a job too.** The frame can navigate itself, carrying data in the address. The site's `_headers` (and `frame-src` in the Mac app) is what stops that; Vite's preview server has no such headers, and there it got out.
@@ -27,7 +32,7 @@ Nothing here reaches users until the site sets `EXTENSIONS_URL` (see "Publishing
    - While an extension is in use, the others are unloaded. Focus moving from one frame to another is invisible to the app, so it can't be caught any other way.
    - An extension that takes focus while idle is stopped until reload, and the keyboard goes back where it was. This reacts after the fact, so a key could still slip through; none did in the tests.
    - Whether an idle page may run changed again: see "Running while you're only looking" below.
-6. **The board can't see a text cursor inside a frame**, so on a phone the keyboard covered the field being typed in. The page now reports where its field is, limited to its own card, and the board pans to it. That belongs in the starter kit.
+6. **The board can't see a text cursor inside a frame**, so on a phone the keyboard covered the field being typed in. The page now reports where its field is, limited to its own card, and the board pans to it. The page we put around every extension does this for it.
 
 ## Using one together
 
@@ -66,7 +71,7 @@ Going over the limit isn't billed. Live updates and other requests fail until mi
 
 ## Publishing, and where extensions are served
 
-How to publish: [publishing-extensions.md](publishing-extensions.md). It's off until a site sets `EXTENSIONS_URL`.
+How to build one: [building-extensions.md](building-extensions.md). How to publish: [publishing-extensions.md](publishing-extensions.md). It's off until a site sets `EXTENSIONS_URL`.
 
 Rule 11 in `CLAUDE.md` says uploaded files never run as pages. The one exception is an extension an admin has approved, under these rules:
 

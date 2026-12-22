@@ -19,3 +19,5 @@ export const FIXTURE_PORT = 5180 + OFFSET
 export const FIXTURES = `http://localhost:${FIXTURE_PORT}`
 /** rex's saved session on this worker's own Worker (global-setup.ts). */
 export const authFile = (slot = SLOT) => `e2e/.auth/rex-${slot}.json`
+/** The extension kit's preview (extension-kit.spec.ts), which uses this port and the next three. */
+export const KIT_PORT = 5300 + OFFSET + SLOT * 10

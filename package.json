@@ -10,7 +10,9 @@
     "test:e2e": "pnpm --filter web test:e2e",
     "test:changed": "node --experimental-strip-types --no-warnings scripts/test-changed.mjs",
     "typecheck": "pnpm -r typecheck",
-    "extension:publish": "node apps/server/scripts/publish-extension.mjs"
+    "extension:new": "node packages/extension-kit/new.mjs",
+    "extension:dev": "node packages/extension-kit/dev.mjs",
+    "extension:publish": "node packages/extension-kit/publish.mjs"
   },
   "devDependencies": {
     "typescript": "~6.0.2",

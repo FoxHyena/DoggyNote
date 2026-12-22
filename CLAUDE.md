@@ -14,6 +14,7 @@ apps/web/        SolidJS + Vite canvas app (editor + read-only share viewer). e2
 apps/desktop/    Tauri 2 shell around apps/web (src-tauri/)
 apps/server/     Cloudflare Worker (Hono): auth, sync, assets (R2), shares, unfurl. D1 migrations in migrations/
 packages/core/   Pure TS: geometry + connector anchors, camera, patches/undo, markdown parsing. No DOM
+packages/extension-kit/  Template, preview and publish commands for extensions; dn.d.ts describes `dn`
 packages/theme/  Colour tokens (light + dark), theme mode logic, dog-themed copy
 ```
 
@@ -31,7 +32,9 @@ pnpm --filter desktop build            # release .app + .dmg (set VITE_API_BASE 
 pnpm --filter server e2e:serve         # fresh local D1/R2 with users rex/goodboy123 (admin) + fido
 pnpm --filter server deploy:all        # Cloudflare: D1, R2, migrations, web build, Worker
 pnpm --filter server create-user <name> <password> [--admin] [--remote]
-pnpm extension:publish <folder>       # publish an extension (docs/publishing-extensions.md)
+pnpm extension:new <folder>           # start an extension from the template (docs/building-extensions.md)
+pnpm extension:dev <folder>           # try it on a local board as two people, with live reload
+pnpm extension:publish <folder>       # publish it (docs/publishing-extensions.md)
 PERF_HEADED=1 pnpm --filter web exec playwright test perf --project=chromium   # GPU perf check
 ```
 
@@ -83,7 +86,7 @@ The version is `0.<minor in version.json>.<run number>`; bump `minor` by hand fo
 9. **Notes are markdown** (`content.md`). `packages/core/src/markdown.ts` parses it into the sanitized tree that `RichText` draws with `createElement` only. Never render note HTML with `innerHTML`. The editor is CodeMirror 6 with a live preview (`editor/codemirror.ts`), lazy-loaded.
 10. **Inboxes are private, enforced by the server.** An Inbox keeps its internal `toybox:<userId>` board ID; it and everything on it carry `owner_id`. `sync.ts` sends everyone else `{ id, hidden: true }` stubs and 403s their writes. Shares refuse Inboxes, and `assets.ts` 403s images only used there. Any new endpoint that returns objects or bytes must apply the same filter.
 11. **Uploaded files are never served inline.** `GET /api/files/:id` always sends `content-disposition: attachment`, `nosniff` and a `sandbox` CSP, so an uploaded .html/.svg can't run on our origin. Access follows the image rules (rule 8). Build download links with `fileUrl()`.
-    - **One exception, agreed 2026-12-21:** an extension an admin has approved may run as a page. It's served from a separate address of its own (`extensionHost.ts`, `wrangler.extensions.toml`), never one that serves the app or its API, and shown only in a sandboxed frame without `allow-same-origin`. Every other upload stays a download. See `docs/extensions-prototype.md` and `docs/publishing-extensions.md`.
+    - **One exception, agreed 2026-12-21:** an extension an admin has approved may run as a page. It's served from a separate address of its own (`extensionHost.ts`, `wrangler.extensions.toml`), never one that serves the app or its API, and shown only in a sandboxed frame without `allow-same-origin`. Every other upload stays a download. See `docs/extensions-prototype.md`, `docs/building-extensions.md` and `docs/publishing-extensions.md`.
 12. **Phones and touchscreens are first-class.** Touch input takes its own path in `canvas/Canvas.tsx` (per event, by `pointerType`): one finger pans, a selected card drags, long-press lifts, two fingers pinch. Mouse and pen behave as on desktop.
    - The phone layout is `phone()` in `state/device.ts` (max-width 599px, or a phone on its side); its CSS lives in `ui/mobile.css`, loaded last. Touch-only CSS keys off `html[data-input='touch']`.
    - Never change text size or padding *inside* cards for touch: heights are measured and synced. Enlarge targets outside the card or with geometric hit-tests.

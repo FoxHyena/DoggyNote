@@ -1,13 +1,14 @@
-import { Show, createEffect, createMemo, on, onCleanup } from 'solid-js'
-import { EXTENSION_CAPS, extensionData, extensionTooBig, isExtensionField, type Card, type Transaction } from '@doggynote/core'
+import { Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js'
+import { EXTENSION_BRIDGE, EXTENSION_CAPS, EXTENSION_FRAME, extensionData, extensionTooBig, isExtensionField, type Card, type Transaction } from '@doggynote/core'
 import { surfaces } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
 import { API_BASE } from '../state/api.ts'
 import { camera, editingId, endEdit } from '../state/ui.ts'
 import { touch } from '../state/device.ts'
-import { claimFrame, clockOffset, extensionPage, isStopped, onRoomMessages, runsPage, saves, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
+import { claimFrame, clockOffset, extensionPage, isStopped, kit, onRoomMessages, runsPage, saves, showsErrors, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
 import { exporting } from '../state/export.ts'
 import { theme } from '../theme.ts'
+import { Icon } from '../ui/icons.tsx'
 import { revealEditCaret } from '../canvas/Canvas.tsx'
 import './extension.css'
 
@@ -36,7 +37,11 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
   const paused = createMemo(() => editingId() !== id && runsPage(doc.getCard(editingId())))
   const testPage = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(name())}${typeof content().query === 'string' ? `?${content().query}` : ''}`
   // A new version waits until this person has finished with the one they're using.
-  const src = createMemo<string | null | undefined>((was) => { const now = extensionPage(name(), testPage()); return active() && was && now ? was : now })
+  const src = createMemo<string | null | undefined>((was) => { const now = extensionPage(name(), testPage()); return active() && was && now && !kit ? was : now })
+  // What went wrong in the page, first thing first. A new version starts clean.
+  const [problem, setProblem] = createSignal('')
+  const report = (text: string) => setProblem((first) => first || text.slice(0, 300))
+  createEffect(on(src, () => setProblem('')))
   onCleanup(watchPublished())
   // Only for a page that can run, so extensions that are off don't take places from the others.
   const runs = createMemo(() => !!src() && !halted())
@@ -48,6 +53,9 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       <Frame />
       {/* WebKit sends touches into a frame even when it's inert with pointer-events: none. */}
       <Show when={!active()}><div class="ext-cover" /></Show>
+      <Show when={problem() && showsErrors(name())}>
+        <div class="ext-problem" role="status" data-testid="extension-problem"><span>{problem()}</span><button type="button" aria-label="Hide this error" title="Hide" onPointerDown={(e) => e.stopPropagation()} onClick={() => setProblem('')}><Icon name="close" size={14} /></button></div>
+      </Show>
       {/* A picture of the board can't see inside the frame, so it shows the summary. The page keeps running underneath. */}
       <Show when={exporting()}><p class="ext-summary ext-picture">{summary()}</p></Show>
     </Show>
@@ -91,7 +99,10 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       if (typeof text === 'string') patch.extSummary = text.slice(0, EXTENSION_CAPS.summary)
       const next = { ...props.card, ...pending, ...patch }
       // Refused: show the page what's really there.
-      if (values === undefined || !Object.keys(patch).every(isExtensionField) || extensionTooBig(next, EXTENSION_CAPS)) return show()
+      if (values === undefined || !Object.keys(patch).every(isExtensionField) || extensionTooBig(next, EXTENSION_CAPS)) {
+        report(`dn.set wasn’t saved. Values need to be plain JSON with simple names, ${EXTENSION_CAPS.values} at most and ${EXTENSION_CAPS.bytes / 1024} KB together.`)
+        return show()
+      }
       // Something else was done since: this is a step of its own.
       if (step && !doc.isNewestStep(step)) { before = {}; mine = {}; step = undefined }
       for (const k of Object.keys(patch)) {
@@ -108,11 +119,13 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
 
     function receive(message: unknown) {
       if (!message || typeof message !== 'object') return
-      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown; n?: unknown }
+      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown; text?: unknown; n?: unknown }
       if (m.type === 'probe') { frame.dataset.probe = JSON.stringify(m.results); return }
+      if (m.type === 'error') { if (typeof m.text === 'string') report(m.text); return }
       const lastSave = !active() && m.type === 'set' && performance.now() - leftAt < LAST_SAVE_MS
       if (m.type === 'set' && Number.isFinite(m.n)) seen = m.n as number
       if (!active() && !lastSave) {
+        if (m.type === 'set' || m.type === 'live') report(`${m.type === 'set' ? 'dn.set' : 'dn.broadcast'} did nothing: it works only while you’re using the card. Check dn.active first.`)
         // Not saved, so put back what's really there. Not at once, or a page that answers by setting it again would spin.
         if (m.type === 'set') correction ??= setTimeout(() => { correction = undefined; show() }, 100)
         return
@@ -124,7 +137,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
         set(m.data, m.summary)
       } else if (m.type === 'live') {
         const message = json(m.data)
-        if (message !== undefined) tellRoom(id, message)
+        if (message === undefined || !tellRoom(id, message)) report(`dn.broadcast dropped a message. Messages need to be plain JSON, ${EXTENSION_FRAME.bytes / 1024} KB at most in 50 ms.`)
       } else if (m.type === 'field') {
         // For caretRect in Canvas.tsx. Kept inside the card, so a page can't pan the board somewhere else.
         const inside = (n: number) => clamp(n, 0, height())
@@ -146,7 +159,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       port = channel.port1
       port.onmessage = (event) => receive(event.data)
       seen = 0
-      frame.contentWindow!.postMessage({ dn: 'init', theme: surfaces[theme()], data: shown(), seen, clock: clockOffset(), active: active() }, '*', [channel.port2])
+      frame.contentWindow!.postMessage({ dn: 'init', version: EXTENSION_BRIDGE, theme: surfaces[theme()], dark: theme() === 'dark', data: shown(), seen, clock: clockOffset(), active: active() }, '*', [channel.port2])
       frame.dataset.ready = ''
     }
     window.addEventListener('message', hello)
@@ -155,7 +168,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
     onCleanup(() => window.removeEventListener('pagehide', save))
     onCleanup(onRoomMessages(id, (messages, from) => { for (const live of messages) send({ live, from }) }))
 
-    createEffect(on(theme, (t) => send({ theme: surfaces[t] }), { defer: true }))
+    createEffect(on(theme, (t) => send({ theme: surfaces[t], dark: t === 'dark' }), { defer: true }))
     createEffect(on(stored, show, { defer: true }))
     createEffect(on(clockOffset, (clock) => send({ clock }), { defer: true }))
     createEffect(on(active, (now, was) => {

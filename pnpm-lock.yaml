@@ -202,6 +202,12 @@ importers:
         specifier: ^14.2.0
         version: 14.2.0
 
+  packages/extension-kit:
+    dependencies:
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+
   packages/theme: {}
 
 packages:

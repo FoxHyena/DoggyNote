@@ -1,5 +1,5 @@
 // Fills a fresh local D1 + R2 folder for e2e: the real migrations, users rex (admin)
-// and fido, the shared Doghouse, and the fixture stickers.
+// and fido, the shared Doghouse, and the fixture stickers (NO_STICKERS=1 leaves those out).
 //   node --experimental-strip-types scripts/e2e-seed.mjs <folder>
 // One process for all of it: starting Wrangler once per row or file took most of a minute in CI.
 import { execFileSync } from 'node:child_process'
@@ -29,5 +29,5 @@ await DB.batch([
     .bind(JSON.stringify({ id: 'home', kind: 'board', parentId: null, title: 'Doghouse', icon: 'paw', color: 'none', createdAt: now }), now),
   DB.prepare("INSERT INTO board_access (board_id, owner_id, legacy) VALUES ('home', NULL, 1)"),
 ])
-await seedStickers(DB, BUCKET)
+if (!process.env.NO_STICKERS) await seedStickers(DB, BUCKET)
 await proxy.dispose()

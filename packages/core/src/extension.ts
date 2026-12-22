@@ -22,3 +22,6 @@ export function extensionTooBig(card: object, caps: { values: number; bytes: num
   const data = extensionData(card)
   return Object.keys(data).length > caps.values || JSON.stringify(data).length > caps.bytes
 }
+
+/** What `dn` can do (packages/extension-kit/dn.d.ts). Raise it with each addition, so an extension can check `dn.version`. */
+export const EXTENSION_BRIDGE = 1

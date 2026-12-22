@@ -69,7 +69,7 @@ it('runs nothing until an admin approves it once, then puts each new version liv
   const csp = served.headers.get('content-security-policy')!
   expect(csp).toMatch(/^sandbox allow-scripts; default-src 'none'/)
   expect(csp).toContain(`${page}.js`)
-  expect(csp).toContain("trusted-types 'none'")
+  expect(csp).toContain("require-trusted-types-for 'script'; trusted-types default")
   expect(await (await f.open(`${page}.js`)).text()).toBe('/* 1 */')
 
   expect(await (await f.call(key, '/extensions/timer/versions', code(2))).json()).toEqual({ id: 'timer', version: 2, state: 'on' })
