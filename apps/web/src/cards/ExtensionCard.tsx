@@ -1,12 +1,13 @@
-import { Show, createEffect, createMemo, on, onCleanup } from 'solid-js'
-import { EXTENSION_CAPS, extensionData, extensionTooBig, isExtensionField, type Card } from '@doggynote/core'
+import { Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js'
+import { EXTENSION_BRIDGE, EXTENSION_CAPS, EXTENSION_FRAME, extensionData, extensionTooBig, isExtensionField, type Card } from '@doggynote/core'
 import { surfaces } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
 import { API_BASE } from '../state/api.ts'
 import { camera, editingId, endEdit } from '../state/ui.ts'
 import { touch } from '../state/device.ts'
-import { claimFrame, clockOffset, extensionPage, isExtensionCard, isStopped, onRoomMessages, saves, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
+import { claimFrame, clockOffset, extensionPage, isExtensionCard, isStopped, kit, onRoomMessages, saves, showsErrors, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
 import { theme } from '../theme.ts'
+import { Icon } from '../ui/icons.tsx'
 import { revealEditCaret } from '../canvas/Canvas.tsx'
 import './extension.css'
 
@@ -35,7 +36,11 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
   const paused = createMemo(() => editingId() !== id && isExtensionCard(doc.getCard(editingId())))
   const testPage = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(name())}${typeof content().query === 'string' ? `?${content().query}` : ''}`
   // A new version waits until this person has finished with the one they're using.
-  const src = createMemo<string | null | undefined>((was) => { const now = extensionPage(name(), testPage()); return active() && was && now ? was : now })
+  const src = createMemo<string | null | undefined>((was) => { const now = extensionPage(name(), testPage()); return active() && was && now && !kit ? was : now })
+  // What went wrong in the page, first thing first. A new version starts clean.
+  const [problem, setProblem] = createSignal('')
+  const report = (text: string) => setProblem((first) => first || text.slice(0, 300))
+  createEffect(on(src, () => setProblem('')))
   onCleanup(watchPublished())
   const slot = claimFrame()
   onCleanup(slot.release)
@@ -46,6 +51,9 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       <Frame />
       {/* WebKit sends touches into a frame even when it's inert with pointer-events: none. */}
       <Show when={!active()}><div class="ext-cover" /></Show>
+      <Show when={problem() && showsErrors(name())}>
+        <div class="ext-problem" role="status" data-testid="extension-problem"><span>{problem()}</span><button type="button" aria-label="Hide this error" title="Hide" onPointerDown={(e) => e.stopPropagation()} onClick={() => setProblem('')}><Icon name="close" size={14} /></button></div>
+      </Show>
     </Show>
   </div>
 
@@ -83,7 +91,10 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       if (typeof text === 'string') patch.extSummary = text.slice(0, EXTENSION_CAPS.summary)
       const next = { ...props.card, ...pending, ...patch }
       // Refused: show the page what's really there.
-      if (values === undefined || !Object.keys(patch).every(isExtensionField) || extensionTooBig(next, EXTENSION_CAPS)) return send({ data: JSON.parse(stored()) })
+      if (values === undefined || !Object.keys(patch).every(isExtensionField) || extensionTooBig(next, EXTENSION_CAPS)) {
+        report(`dn.set wasn’t saved. Values need to be plain JSON with simple names, ${EXTENSION_CAPS.values} at most and ${EXTENSION_CAPS.bytes / 1024} KB together.`)
+        return send({ data: JSON.parse(stored()) })
+      }
       // The edit is already over: join its undo step, or make one if it had changed nothing.
       if (!active()) return doc.amend(id, patch as Partial<Card>)
       for (const k of Object.keys(patch)) {
@@ -98,10 +109,14 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
 
     function receive(message: unknown) {
       if (!message || typeof message !== 'object') return
-      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown }
+      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown; text?: unknown }
       if (m.type === 'probe') { frame.dataset.probe = JSON.stringify(m.results); return }
+      if (m.type === 'error') { if (typeof m.text === 'string') report(m.text); return }
       const lastSave = !active() && m.type === 'set' && performance.now() - leftAt < LAST_SAVE_MS
-      if (!active() && !lastSave) return
+      if (!active() && !lastSave) {
+        if (m.type === 'set' || m.type === 'live') report(`${m.type === 'set' ? 'dn.set' : 'dn.broadcast'} did nothing: it works only while you’re using the card. Check dn.active first.`)
+        return
+      }
       if (m.type === 'exit') {
         endEdit()
         document.querySelector<HTMLElement>('.viewport')?.focus({ preventScroll: true })
@@ -109,7 +124,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
         set(m.data, m.summary)
       } else if (m.type === 'live') {
         const message = json(m.data)
-        if (message !== undefined) tellRoom(id, message)
+        if (message === undefined || !tellRoom(id, message)) report(`dn.broadcast dropped a message. Messages need to be plain JSON, ${EXTENSION_FRAME.bytes / 1024} KB at most in 50 ms.`)
       } else if (m.type === 'field') {
         // For caretRect in Canvas.tsx. Kept inside the card, so a page can't pan the board somewhere else.
         const inside = (n: number) => clamp(n, 0, height())
@@ -130,7 +145,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       const channel = new MessageChannel()
       port = channel.port1
       port.onmessage = (event) => receive(event.data)
-      frame.contentWindow!.postMessage({ dn: 'init', theme: surfaces[theme()], data: JSON.parse(stored()), clock: clockOffset(), active: active() }, '*', [channel.port2])
+      frame.contentWindow!.postMessage({ dn: 'init', version: EXTENSION_BRIDGE, theme: surfaces[theme()], dark: theme() === 'dark', data: JSON.parse(stored()), clock: clockOffset(), active: active() }, '*', [channel.port2])
       frame.dataset.ready = ''
     }
     window.addEventListener('message', hello)
@@ -139,7 +154,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
     onCleanup(() => window.removeEventListener('pagehide', save))
     onCleanup(onRoomMessages(id, (messages, from) => { for (const live of messages) send({ live, from }) }))
 
-    createEffect(on(theme, (t) => send({ theme: surfaces[t] }), { defer: true }))
+    createEffect(on(theme, (t) => send({ theme: surfaces[t], dark: t === 'dark' }), { defer: true }))
     createEffect(on(stored, () => send({ data: JSON.parse(JSON.stringify(extensionData({ ...props.card, ...pending }))) }), { defer: true }))
     createEffect(on(clockOffset, (clock) => send({ clock }), { defer: true }))
     createEffect(on(active, (now, was) => {

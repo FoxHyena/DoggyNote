@@ -9,3 +9,5 @@ export const DESKTOP_PORT = 4174 + OFFSET
 /** fixture-server.mjs: link previews and other pages tests fetch instead of the internet. */
 export const FIXTURE_PORT = 5180 + OFFSET
 export const FIXTURES = `http://localhost:${FIXTURE_PORT}`
+/** The extension kit's preview (extension-kit.spec.ts), which uses this port and the next three. */
+export const KIT_PORT = 5300 + OFFSET

@@ -1,0 +1,6 @@
+/* The card's theme: --text, --textMuted, --panel, --card, --border, --accent, --accentText and more. */
+#app { display: grid; gap: 10px; justify-items: start; }
+p { margin: 0; font-size: 28px; font-weight: 600; }
+button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accentText); font-weight: 600; cursor: pointer; }
+button:active { scale: 0.97; }
+small { color: var(--textMuted); min-height: 1.4em; }

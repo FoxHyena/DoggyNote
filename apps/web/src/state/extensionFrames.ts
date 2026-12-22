@@ -7,6 +7,8 @@ import { api } from './api.ts'
 
 const read = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
 const testPages = import.meta.env.VITE_PROTO_EXTENSIONS === '1' || read('doggynote.proto.extensions') === '1'
+/** Set by `pnpm extension:dev`: show new code at once, and errors to everyone. */
+export const kit = read('doggynote.extensions.dev') === '1'
 export const isExtensionCard = (c: { type: string } | null | undefined) => (testPages || !!published()?.enabled) && c?.type === 'extension'
 
 /** `state` and what follows come only with extensions this person looks after: their own, or any for an admin. */
@@ -28,6 +30,9 @@ export function extensionPage(id: string, testPage: string): string | null | und
   const list = published()
   return list && (list.extensions.find((e) => e.id === id)?.url ?? (testPages ? testPage : null))
 }
+
+/** Its errors are for whoever looks after it. */
+export const showsErrors = (id: string) => kit || !!published()?.extensions.find((e) => e.id === id)?.state
 
 const REFRESH_MS = 60_000
 let watching = 0, timer: ReturnType<typeof setInterval> | undefined
@@ -130,13 +135,14 @@ export function onRoomMessages(id: string, listener: Listener) {
 const BATCH_MS = 50
 let batch: { id: string; json: string[]; size: number } | null = null
 const frameOf = (b: { id: string; json: string[] }) => `{"type":"ext","id":${JSON.stringify(b.id)},"messages":[${b.json.join(',')}]}`
-/** Sent together every 50 ms, so a fast page stays within the room's limit. What doesn't fit is dropped. */
+/** Sent together every 50 ms, so a fast page stays within the room's limit. What doesn't fit is dropped: false. */
 export function tellRoom(id: string, json: string) {
   if (batch && batch.id !== id) flushRoom()
   if (!batch) { batch = { id, json: [], size: frameOf({ id, json: [] }).length }; setTimeout(flushRoom, BATCH_MS) }
-  if (batch.size + json.length + 1 > EXTENSION_FRAME.bytes) return
+  if (batch.size + json.length + 1 > EXTENSION_FRAME.bytes) return false
   batch.json.push(json)
   batch.size += json.length + 1
+  return true
 }
 function flushRoom() {
   if (batch?.json.length) room?.(frameOf(batch))

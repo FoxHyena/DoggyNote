@@ -2,42 +2,28 @@
 
 One command puts a new version live. An admin approves each extension once, not each version.
 
+Building one: [building-extensions.md](building-extensions.md).
+
 ## First time
 
 1. In DoggyNote, open **Account → Extensions** and make a publish key. It's shown once.
-2. Put these two files in a folder:
-
-   `extension.json`
-   ```json
-   { "id": "counter", "name": "Counter", "height": 160, "main": "index.js" }
-   ```
-
-   `index.js`
-   ```js
-   const add = document.createElement('button')
-   add.onclick = () => dn.set({ count: (dn.data.count ?? 0) + 1 }, `Count: ${(dn.data.count ?? 0) + 1}`)
-   dn.on = () => { add.textContent = `Count: ${dn.data.count ?? 0}` }
-   document.getElementById('app').append(add)
-   ```
-3. From the DoggyNote folder, run:
+2. From the DoggyNote folder, run:
 
    ```bash
    DOGGYNOTE_EXTENSION_KEY=dn_ext_… pnpm extension:publish path/to/folder
    ```
-4. Ask an admin to approve it in **Account → Extensions**.
-5. Add it to a board from **Smart card**.
+3. Ask an admin to approve it in **Account → Extensions**.
+4. Add it to a board from **Smart card**.
 
-After that, only step 3 is needed. Open boards pick up a new version within a minute, and keep the card's saved values. Someone using the card at that moment gets it when they finish.
+After that, only step 2 is needed. Open boards pick up a new version within a minute, and keep the card's saved values. Someone using the card at that moment gets it when they finish.
 
-The command is one file that needs only Node (`apps/server/scripts/publish-extension.mjs`), so it can be copied to a home server or CI. Set `DOGGYNOTE_URL` to publish to another DoggyNote.
+Set `DOGGYNOTE_URL` to publish to another DoggyNote. To publish from CI or a home server, copy `packages/extension-kit` there, run `npm install` in it, and then `node publish.mjs path/to/folder`.
 
-## What goes in
+## What goes in `extension.json`
 
 - **`id`**: 2 to 40 small letters, digits or dashes. It belongs to whoever published it first, and can't change.
 - **`name`** and **`height`** (60 to 800, 160 if left out). Changing them needs only a publish; cards already on a board keep the height they were added with.
-- **`main`**: one plain script, 1 MB at most (`index.js` if left out). Several files or a framework need bundling into one script first.
-
-It runs in an empty page with `<main id="app">`, the theme's colours as CSS variables (`--text`, `--panel`…), and `dn` for saving and sharing. `innerHTML`, network requests and browser storage are blocked. [extensions-prototype.md](extensions-prototype.md) explains `dn` and the limits.
+- **`main`**: where the code starts (`index.js` if left out). With everything it imports it can be 1 MB.
 
 ## Looking after them
 

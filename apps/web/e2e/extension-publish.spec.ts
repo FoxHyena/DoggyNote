@@ -13,7 +13,7 @@ import { API_PORT } from './ports.ts'
 // Publishing an extension with the real command, approving it, and what people then see.
 
 const run = promisify(execFile)
-const SCRIPT = new URL('../../server/scripts/publish-extension.mjs', import.meta.url).pathname
+const SCRIPT = new URL('../../../packages/extension-kit/publish.mjs', import.meta.url).pathname
 /** A counter, labelled with its version. */
 const code = (version: string) => `
 const label = document.createElement('h1'), add = document.createElement('button')

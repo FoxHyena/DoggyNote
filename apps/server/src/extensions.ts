@@ -66,7 +66,7 @@ extensions.delete('/extension-key', requireUser, enabled, async (c) => {
   return c.json({ ok: true })
 })
 
-/** Publish a version, with a publish key (scripts/publish-extension.mjs). */
+/** Publish a version, with a publish key (packages/extension-kit/publish.mjs). */
 extensions.post('/extensions/:id/versions', enabled, async (c) => {
   const token = c.req.header('authorization')?.match(/^Bearer (dn_ext_\S+)$/)?.[1]
   const now = Date.now()
@@ -140,4 +140,6 @@ extensions.post('/extensions/:id/live', requireUser, enabled, async (c) => {
 })
 
 // Test servers only: stands in for the Worker with an address of its own.
+// Playwright adds a header to every request, so there Chrome asks before it loads the script.
+extensions.options('/x/:id/:file', (c) => c.body(null, 204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }))
 extensions.get('/x/:id/:file', async (c) => (c.env.DEV_DIAG === '1' ? serveExtension(c.env.BUCKET, new URL(c.req.url)) : c.json({ error: 'Not found' }, 404)))
