@@ -1,7 +1,7 @@
 // The Worker with its web build on a fresh local D1 + R2 with test users (see e2e-seed.mjs).
 // PORT picks the port (default 8787; the e2e suite uses its own). DESKTOP_PORT is the
 // origin the desktop-flavour test build is served from. FIXTURE_PORT is the fake TMDB
-// (web/e2e/fixture-server.mjs). E2E_SEEDED=1 serves E2E_PERSIST_DIR as it is.
+// (web/e2e/fixture-server.mjs). E2E_SEEDED=1 serves E2E_PERSIST_DIR and the Worker in its bundle folder as they are.
 // By hand: build the web app first, and start this again after changing the Worker.
 //
 // This runs the same runtime as `wrangler dev`, without the proxy that sits in front of it there. That proxy
@@ -19,10 +19,11 @@ const { Miniflare, convertV4MiniflareOptions } = createRequire(createRequire(imp
 const cwd = fileURLToPath(new URL('..', import.meta.url))
 const { PORT = '8787', DESKTOP_PORT = '4174', FIXTURE_PORT = '5180', E2E_PERSIST_DIR = '.wrangler/e2e' } = process.env
 const dir = resolve(cwd, E2E_PERSIST_DIR)
-if (!process.env.E2E_SEEDED) execFileSync('node', ['--experimental-strip-types', '--no-warnings', 'scripts/e2e-seed.mjs', dir], { cwd, stdio: 'inherit' })
-
 const bundle = join(dir, 'bundle')
-execFileSync('pnpm', ['exec', 'wrangler', 'deploy', '--dry-run', '--outdir', bundle], { cwd, stdio: ['ignore', 'ignore', 'inherit'] })
+if (!process.env.E2E_SEEDED) {
+  execFileSync('node', ['--experimental-strip-types', '--no-warnings', 'scripts/e2e-seed.mjs', dir], { cwd, stdio: 'inherit' })
+  execFileSync('pnpm', ['exec', 'wrangler', 'deploy', '--dry-run', '--outdir', bundle], { cwd, stdio: ['ignore', 'ignore', 'inherit'] })
+}
 
 const fixtures = `http://localhost:${FIXTURE_PORT}`
 const { workerOptions } = workerSettings(join(cwd, 'wrangler.toml'), undefined, { envFiles: [] })
