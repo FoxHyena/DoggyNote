@@ -34,6 +34,8 @@ export async function openPhoto(page: Page, file?: Awaited<ReturnType<typeof pho
   await expect(page.getByTestId('avatar-editor')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Close photo editor', exact: true })).toBeFocused()
   await expect(page.getByRole('slider', { name: 'Resize crop from bottom right' })).toBeEnabled()
+  // The photo is drawn once the editor knows its own size.
+  await expect.poll(() => page.getByTestId('avatar-crop').evaluate((stage) => stage.querySelector('canvas')!.width === Math.round(stage.clientWidth * Math.min(devicePixelRatio, 2)))).toBe(true)
   await page.getByTestId('avatar-editor').evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => {}))) })
 }
 
