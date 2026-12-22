@@ -3,6 +3,7 @@ import { postSync } from './helpers.ts'
 import { waitForSync } from './helpers.ts'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { authFile } from './ports.ts'
+import { boardOf } from './touch.ts'
 import { MOD, addNote, cardByText, dragBy, freshBoard } from './helpers.ts'
 
 // Extra devices are outside Playwright's context fixture; close them after
@@ -231,4 +232,25 @@ test('a device with a stale cursor from another database re-pulls everything', a
   await expect(cardByText(page, 'survives a db swap')).toBeVisible({ timeout: 10_000 })
   await openParentBoard(page, 'first')
   await expect(page.getByTestId('board-name')).toHaveText('Doghouse')
+})
+
+test('a click counts when someone changes something else on the card meanwhile', async ({ page }) => {
+  await freshBoard(page, 'Busy card')
+  const boardId = boardOf(page)
+  const id = crypto.randomUUID()
+  const change = async (patch: Record<string, unknown>) => {
+    const res = await postSync(page.request, { data: { changes: [{ id, patch }] } })
+    expect(res.ok(), await res.text()).toBe(true)
+  }
+  await change({ id, kind: 'card', type: 'todo', boardId, x: 300, y: 200, w: 260, h: 90, z: 1, color: 'none', createdAt: Date.now(), content: { title: 'Walkies', items: [{ id: 'a', text: 'Leash', done: false }] } })
+  const card = page.locator(`[data-card-id="${id}"]`), box = card.locator('.todo-check')
+  await expect(box).toBeVisible()
+  await waitForSync(page)
+
+  await box.hover()
+  await page.mouse.down()
+  await change({ color: 'sky' })
+  await expect.poll(() => card.evaluate((el) => el.outerHTML.includes('sky'))).toBe(true)
+  await page.mouse.up()
+  await expect(box).toBeChecked()
 })
