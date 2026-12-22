@@ -74,6 +74,31 @@ test.describe('sync between devices', () => {
     await expect(cardByText(other, 'written offline')).toBeVisible()
   })
 
+  test('a new note undone and redone while it is being saved does not hold up later edits', async ({ page, browser }) => {
+    await freshBoard(page)
+    let sending!: () => void, release!: () => void
+    const sent = new Promise<void>((resolve) => { sending = resolve }), gate = new Promise<void>((resolve) => { release = resolve })
+    await page.route('**/api/sync', async (route) => {
+      if (route.request().method() === 'POST' && route.request().postData()?.includes('"type":"note"')) { sending(); await gate }
+      await route.continue()
+    })
+    await addNote(page, 'Walkies at six')
+    await page.keyboard.press('Escape')
+    await sent
+    await page.keyboard.press(`${MOD}+z`)
+    await expect(cardByText(page, 'Walkies at six')).toHaveCount(0)
+    await page.keyboard.press(`${MOD}+Shift+z`)
+    await expect(cardByText(page, 'Walkies at six')).toBeVisible()
+    release()
+    await waitForSync(page)
+    await addNote(page, 'A later note', 0.2, 0.2)
+    await page.keyboard.press('Escape')
+    await waitForSync(page)
+    const other = await secondDevice(browser, page.url())
+    await expect(cardByText(other, 'Walkies at six')).toBeVisible()
+    await expect(cardByText(other, 'A later note')).toBeVisible()
+  })
+
   test('edits to different fields merge; the same field is last-write-wins', async ({ page, browser }) => {
     // Several complete permission-refresh/push/pull rounds across two devices.
     test.setTimeout(60_000)
