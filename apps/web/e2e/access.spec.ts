@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { cardByText, postSync, pullAllObjects, waitForSync } from './helpers.ts'
+import { cardByText, postSync, pullAllObjects, waitForSync, shareLoaded } from './helpers.ts'
 
 type Person = { id: string; username: string; context: BrowserContext; api: APIRequestContext; home: string }
 async function person(admin: Page, browser: Browser, prefix: string): Promise<Person> {
@@ -77,6 +77,7 @@ test('username sharing is visible in the app, inherits to children, and revokes 
     await ownerPage.goto(`/#/b/${root.id}`)
     await expect(ownerPage.getByTestId('board-name')).toHaveText(root.title)
     await ownerPage.getByTestId('share').click()
+    await shareLoaded(ownerPage)
     await ownerPage.getByLabel('Invitation permission').selectOption('edit')
     await ownerPage.getByRole('textbox', { name: 'Username to invite' }).fill(bob.username)
     await ownerPage.getByRole('button', { name: 'Invite', exact: true }).click()

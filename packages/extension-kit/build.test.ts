@@ -25,7 +25,10 @@ test('turns several files, styles and pictures into one script', async () => {
   expect(code).toContain('p{color:var(--text)}')
   expect(code).not.toMatch(/\bimport\b|\bexport\b/)
   // The preview keeps names readable and shows the original files in dev tools.
-  expect((await build(folder, { dev: true })).code).toContain('sourceMappingURL=data:')
+  const preview = (await build(folder, { dev: true })).code
+  expect(preview).toContain('sourceMappingURL=data:')
+  // And says where each line came from, by the name you gave the file.
+  expect(preview).toContain('"main.ts:4"')
 })
 
 test('says what to fix', async () => {

@@ -1,6 +1,6 @@
 import { cacheStickerAlpha } from '../ui/StickerImage.tsx'
 import { createEffect, createSignal, onCleanup, onMount } from 'solid-js'
-import { intersects, isBoardInkSize, sketchOf, swatchHex, stickerBounds, stickerHeight, worldToScreen, type Card, type Rect } from '@doggynote/core'
+import { boardConvention, intersects, isBoardInkSize, sketchOf, swatchHex, stickerBounds, stickerHeight, worldToScreen, type Card, type Rect } from '@doggynote/core'
 import { CARD_COLORS, cardColor, customText, isPresetColor, type CardColor } from '@doggynote/theme'
 import { drawInkStroke } from '../drawing/InkLayer.tsx'
 import { theme as themeSignal } from '../theme.ts'
@@ -8,6 +8,7 @@ import * as doc from '../state/doc.ts'
 import { boardId, camera, selection, viewport } from '../state/ui.ts'
 import { columnChildren } from '../state/actions.ts'
 import { columnCollapsed, hiddenByColumn } from '../state/columns.ts'
+import { foldsWatched } from '../state/todos.ts'
 import { assetUrl } from '../state/api.ts'
 import { acquireUrl, releaseUrl } from '../state/assets.ts'
 import { acquireStickerOutline } from '../state/stickerOutline.ts'
@@ -211,6 +212,17 @@ export function LodLayer() {
       if (c.type === 'board') {
         // Synced data: tolerate a card whose content is missing.
         const b = doc.getBoard((c as Card<'board'>).content?.boardId)
+        if (boardConvention(c.content)) {
+          // A convention board is a card: its tile at the top left, the title and details as bars.
+          const t = Math.min(44 * z, w * 0.3)
+          ctx.fillStyle = pal.card; roundRect(ctx, x, y, w, h, 6 * z); ctx.fill()
+          ctx.fillStyle = tintOf(pal, b?.color, 'gold')?.bg ?? pal['none-bg']
+          roundRect(ctx, x + 12 * z, y + 10 * z, t, t, t * 0.25); ctx.fill()
+          ctx.fillStyle = pal.muted
+          ctx.fillRect(x + 22 * z + t, y + 10 * z + t * 0.3, (w - 34 * z - t) * 0.8, Math.max(1, 6 * z))
+          for (let i = 0, top = y + 22 * z + t; i < 3 && top + 6 * z < y + h - 8 * z; i++, top += 16 * z) ctx.fillRect(x + 12 * z, top, (w - 24 * z) * (0.7 - i * 0.15), Math.max(1, 5 * z))
+          return
+        }
         const s = Math.min(w, h) * 0.55
         ctx.fillStyle = tintOf(pal, b?.color, 'gold')?.bg ?? pal['none-bg']
         roundRect(ctx, x + (w - s) / 2, y + h * 0.1, s, s, s * 0.22)
@@ -360,6 +372,7 @@ export function LodLayer() {
         }
         let cy = y + (COLUMN_HEADER + COLUMN_INSET - 1) * z
         for (const k of columnChildren(c.id)) {
+          if (foldsWatched(k)) continue
           const kh = cardHeight(k) * z
           drawCard(k, x + (COLUMN_INSET + 1) * z, cy, w - (COLUMN_INSET + 1) * 2 * z, kh)
           cy += kh + COLUMN_INSET * z

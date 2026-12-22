@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { freshBoard, waitForSync } from './helpers.ts'
 import { note, seedCards, selectionBarFits, tapOn } from './touch.ts'
+import { size } from './motion-helpers.ts'
 
 // On a phone the labels popover opens from the docked bar, fits the screen,
 // and has finger-sized rows, tools and colour dots.
@@ -25,7 +26,7 @@ test('tap a card, open labels from the bar, create one with a colour and rename 
 
   await page.getByTestId('labels-input').fill('Errand')
   const dot = popover.locator('[data-testid="label-color"][data-color="peach"]')
-  expect((await dot.boundingBox())!.width).toBeGreaterThanOrEqual(32)
+  expect((await size(dot)).width).toBeGreaterThanOrEqual(32)
   await dot.tap()
   await page.getByTestId('label-create').tap()
   const chips = card.getByTestId('card-labels').locator('.label-chip')

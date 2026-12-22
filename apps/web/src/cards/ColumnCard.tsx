@@ -4,6 +4,7 @@ import { COLUMN_HEADER, type Card } from '@doggynote/core'
 import * as doc from '../state/doc.ts'
 import { columnCollapsed, setColumnCollapsed } from '../state/columns.ts'
 import { endEdit } from '../state/ui.ts'
+import { doneExpanded, foldsWatched, toggleDoneExpanded, watchedInColumn } from '../state/todos.ts'
 import { columnChildren } from '../state/actions.ts'
 import { CardView, type CardProps } from '../canvas/CardView.tsx'
 import { dropTarget } from '../canvas/dnd.ts'
@@ -95,7 +96,9 @@ export function ColumnCard(props: CardProps<'column'>) {
               <Show when={drop() === i()}>
                 <div class="drop-line" data-testid="drop-line" />
               </Show>
-              <CardView card={k} lod={props.lod} readOnly={props.readOnly} inColumn />
+              <Show when={!foldsWatched(k)}>
+                <CardView card={k} lod={props.lod} readOnly={props.readOnly} inColumn />
+              </Show>
             </>
           )}
         </For>
@@ -104,6 +107,16 @@ export function ColumnCard(props: CardProps<'column'>) {
         </Show>
         <Show when={!kids().length && drop() < 0}>
           <div class="column-empty">Drag cards here</div>
+        </Show>
+        <Show when={watchedInColumn(props.card) > 0}>
+          <button class="column-watched-toggle" data-nodrag data-testid="column-watched-toggle"
+            aria-expanded={doneExpanded(props.card.id)}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); toggleDoneExpanded(props.card.id) }}>
+            <Icon name="check" size={12} />
+            {watchedInColumn(props.card)} watched
+            <Icon name="chevronDown" class="column-watched-chevron" size={10} />
+          </button>
         </Show>
       </div>
       </Show>

@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
-import { conventionContent, conventionId, isAlive, smartSources, type CardType, type ConventionEdition } from '@doggynote/core'
+import { conventionId, isAlive, smartSources, type CardType, type ConventionEdition } from '@doggynote/core'
 import { currentColumnSlot, createCard, type Placement } from '../state/actions.ts'
 import * as doc from '../state/doc.ts'
 import { columnCollapsed, hiddenByColumn } from '../state/columns.ts'
@@ -7,7 +7,7 @@ import { isPositionLocked } from '../state/position.ts'
 import { showToast } from '../state/toast.ts'
 import { boardId } from '../state/ui.ts'
 import { loadPublished, runnable, type PublishedExtension } from '../state/extensionFrames.ts'
-import { searchConventions } from '../state/conventions.ts'
+import { addConvention, searchConventions } from '../state/conventions.ts'
 import { installModalKeys } from './agentDialog.ts'
 import { Icon } from './icons.tsx'
 
@@ -57,7 +57,7 @@ function Picker(props: { place: Placement }) {
     }, q ? 200 : 0)
     onCleanup(() => { clearTimeout(timer); abort.abort() })
   })
-  function commitCard(type: 'movie' | 'link' | 'extension', editionId?: string, event?: ConventionEdition, extension?: PublishedExtension) {
+  function commitCard(type: 'movie' | 'convention' | 'extension', editionId?: string, event?: ConventionEdition, extension?: PublishedExtension) {
     const place = props.place
     const inColumn = 'columnId' in place
     const containerId = inColumn ? place.columnId : place.areaId
@@ -74,7 +74,8 @@ function Picker(props: { place: Placement }) {
     setTarget(null)
     if (type === 'movie') createCard('movie', destination)
     else if (extension) createCard('extension' as CardType, destination, { content: { extension: extension.id, summary: extension.name, height: extension.height }, edit: false, extra: { w: 320, h: extension.height } })
-    else if (editionId) createCard('link', destination, { content: conventionContent(editionId, event, checkedAt()), edit: false })
+    // A convention gets a board of its own (a link card in an Inbox); the tile shows the details from cons.fyi.
+    else if (editionId) addConvention(destination, editionId, event, checkedAt())
   }
   return <div class="dialog-backdrop" onPointerDown={e => { if (e.target === e.currentTarget) cancel() }}><section ref={panel} class="dialog smart-picker" role="dialog" aria-modal="true" aria-labelledby="smart-card-title" onKeyDown={e => e.stopPropagation()}>
     <div class="dialog-head"><h2 id="smart-card-title">{conventions() ? 'Conventions' : 'Smart card'}</h2><button ref={closeButton} class="icon-btn" aria-label="Close" onClick={cancel}><Icon name="close" /></button></div>
@@ -87,12 +88,12 @@ function Picker(props: { place: Placement }) {
       <For each={runnable()}>{e => <button class="menu-item" data-testid={`add-extension-${e.id}`} onClick={() => commitCard('extension', undefined, undefined, e)}><Icon name="cards" size={18} />{e.name}</button>}</For>
       </>
     }>
-      <form onSubmit={e => { e.preventDefault(); if (id()) commitCard('link', id()!) }}>
+      <form onSubmit={e => { e.preventDefault(); if (id()) commitCard('convention', id()!) }}>
         <label for="con-edition">{enabled() ? 'Search or paste an edition link' : 'Paste a cons.fyi edition link'}</label>
         <input ref={input} id="con-edition" type="text" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
         <Show when={id()}><button class="primary-btn" type="submit">Add convention</button></Show>
       </form>
-      <For each={results()}>{event => <button class="menu-item" onClick={() => commitCard('link', event.id, event)}>{event.name} · {event.startDate}</button>}</For>
+      <For each={results()}>{event => <button class="menu-item" onClick={() => commitCard('convention', event.id, event)}>{event.name} · {event.startDate}</button>}</For>
       <Show when={message()}><p role="status">{message()}</p></Show>
       <a href="https://cons.fyi/" rel="noopener noreferrer" target="_blank">Browse cons.fyi</a>
     </Show></div>

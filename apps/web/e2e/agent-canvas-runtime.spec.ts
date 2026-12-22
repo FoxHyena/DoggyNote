@@ -323,6 +323,7 @@ test('send preparation preserves newly typed drafts and never takes focus from a
   await page.keyboard.press('Escape')
   await chat.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(chat.getByTestId('chat-turn')).toContainText('Interrupted')
+  await waitForSync(page)
   await page.reload()
   await page.locator('[data-type="chat"]').getByRole('button', { name: 'Open conversation' }).click()
   await expect(chat.getByRole('heading', { name: 'Kickoff planning', exact: true })).toBeVisible()
@@ -368,6 +369,7 @@ test('logout stops local work and saves its partial answer before revoking the s
   let revoked = false
   await page.route('**/api/auth/logout', async (route) => {
     expect(await page.evaluate(() => Object.values((window as any).__chatFixture.runs).every((run: any) => run.status !== 'running'))).toBe(true)
+    expect(await page.evaluate((id) => (window as any).__chatFixture.stopped.includes(id), run.runId)).toBe(true)
     const { API_PORT } = await import('./ports.ts')
     const token = await page.evaluate(() => sessionStorage.getItem('fake-keychain'))
     const saved = await page.request.get(`http://localhost:${API_PORT}/api/chats/${run.chatId}`, { headers: { authorization: `Bearer ${token}`, 'x-doggynote-protocol': '4' } })
@@ -377,6 +379,6 @@ test('logout stops local work and saves its partial answer before revoking the s
   })
   await page.getByTestId('account').click()
   await page.getByTestId('sign-out').click()
+  // Checked above, before the session goes: signing out reloads the page, and the fixture with it.
   await expect.poll(() => revoked).toBe(true)
-  await expect.poll(() => page.evaluate(() => (window as any).__chatFixture.stopped.includes((window as any).__chatFixture.started[0].runId))).toBe(true)
 })

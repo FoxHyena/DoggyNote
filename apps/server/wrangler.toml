@@ -41,6 +41,15 @@ MIN_CLIENT = "0.4.0"
 name = "ROOMS"
 class_name = "BoardRoom"
 
+# Wakes up at the next saved notification time.
+[[durable_objects.bindings]]
+name = "NOTIFIER"
+class_name = "Notifier"
+
 [[migrations]]
 tag = "v1-rooms"
 new_sqlite_classes = ["BoardRoom"]
+
+[[migrations]]
+tag = "v2-notifier"
+new_sqlite_classes = ["Notifier"]

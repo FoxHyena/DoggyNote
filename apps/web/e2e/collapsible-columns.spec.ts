@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { columnFixture as fixture, boardSnapshot } from './column-fixture.ts'
 import { MOD, camera, dragBy, postSync, waitForSync } from './helpers.ts'
+import { size } from './motion-helpers.ts'
 
 test('twenty members collapse without data loss, hidden hits or reordering; Undo, reload and search reveal restore context', async ({ page }) => {
   const f = await fixture(page)
@@ -24,7 +25,7 @@ test('twenty members collapse without data loss, hidden hits or reordering; Undo
   await expect(f.toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(f.column.getByTestId('card')).toHaveCount(0)
   await expect(f.column).toHaveClass(/selected/)
-  expect((await f.column.boundingBox())!.height).toBe(58)
+  expect((await size(f.column)).height).toBe(58)
   expect(await nearby.boundingBox()).toEqual(beforeBox)
   await expect(line).toHaveAttribute('data-collapsed-endpoint', 'true')
   await expect(page.locator(`[data-connection-id="${f.prefix}-internal"]`)).toHaveCount(0)
@@ -158,7 +159,7 @@ test('locked member allows collapse while alignment uses the visible header and 
   await dragBy(page, nearby, 0, -60)
   const beforeAlignment = await nearby.boundingBox()
   expect(beforeAlignment!.y + beforeAlignment!.height).toBeLessThan(original!.y + original!.height)
-  expect((await f.column.boundingBox())!.height).toBe(58)
+  expect((await size(f.column)).height).toBe(58)
   await page.keyboard.press(`${MOD}+a`)
   await page.getByTestId('align-bottom').click()
   await expect.poll(async () => {

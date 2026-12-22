@@ -20,7 +20,7 @@ const PORT = Number(values.port), SERVER = PORT + 3
 if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65532) stop('--port needs a number from 1024 to 65532')
 // Extensions get an address of their own here too, as they do on the site.
 const PAGES = `http://localhost:${SERVER}/api`
-// Accounts that exist only in this throwaway database (apps/server/scripts/e2e-serve.sh).
+// Accounts that exist only in this throwaway database (apps/server/scripts/e2e-seed.mjs).
 const people = [{ name: 'Rex', port: PORT + 1, login: { username: 'rex', password: 'goodboy123' } }, { name: 'Fido', port: PORT + 2, login: { username: 'fido', password: 'fetchfetch' } }]
 
 // ---- the pages -------------------------------------------------------------------

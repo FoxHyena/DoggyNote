@@ -190,3 +190,9 @@ export async function expectHandlesHittable(card: Locator) {
     }), id).toBe(true)
   }
 }
+
+/** Sharing adds a line above its buttons once it has loaded, so a click before that can land beside them. */
+export async function shareLoaded(page: Page) {
+  await expect(page.getByTestId('share-panel')).toBeVisible()
+  await expect(page.getByTestId('share-panel').getByText('Loading sharing…')).toHaveCount(0)
+}

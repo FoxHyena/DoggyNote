@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { freshBoard, postSync } from './helpers.ts'
+import { saveCamera } from './touch.ts'
 
 const boardOf = (page: Page) => decodeURIComponent(page.url().split('#/b/')[1])
 
@@ -28,7 +29,7 @@ export async function seedLinks(page: Page, links: Seed[], zoom = 1) {
   )
   const res = await postSync(page.request, { data: { changes: objects.map((o) => ({ id: o.id, patch: o })) } })
   expect(res.ok(), await res.text()).toBe(true)
-  await page.evaluate(({ id, z }) => localStorage.setItem(`doggynote.cam.${id}`, JSON.stringify({ x: -20, y: -20, zoom: z })), { id: boardId, z: zoom })
+  await saveCamera(page, { x: -20, y: -20, zoom })
   await page.reload()
   return { boardId, ids, card: (i: number) => page.locator(`[data-card-id="${ids[i]}"]`) }
 }

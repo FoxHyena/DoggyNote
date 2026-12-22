@@ -1,5 +1,5 @@
 // Turns an extension's folder into the one script DoggyNote runs.
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath } from 'node:fs/promises'
 import { SourceMap } from 'node:module'
 import { basename, resolve } from 'node:path'
 import { build as bundle } from 'esbuild'
@@ -33,6 +33,8 @@ export async function build(folder, { dev = false } = {}) {
   try { about = JSON.parse(await readFile(resolve(folder, 'extension.json'), 'utf8')) }
   catch (e) { throw new Error(`Could not read extension.json in ${folder}: ${e.message}`) }
   if (typeof about?.id !== 'string' || !about.id) throw new Error('extension.json needs an "id"')
+  // Without symlinks, as esbuild names files, so errors say index.js and not a long way round to it.
+  folder = await realpath(folder)
   const main = resolve(folder, String(about.main ?? 'index.js'))
   const result = await bundle({
     entryPoints: [main], absWorkingDir: folder, bundle: true, write: false, outfile: resolve(folder, 'extension.js'),

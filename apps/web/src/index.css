@@ -1074,6 +1074,19 @@ html[data-input='mouse'] .todo-done-toggle:hover {
   transition: transform 140ms cubic-bezier(0.3, 1.6, 0.6, 1);
 }
 
+/* A convention board's tile shows the organizer's icon on a plain card, so any colours in it read true. */
+.board-tile.has-logo {
+  overflow: hidden;
+  background: var(--dn-card);
+  box-shadow: inset 0 0 0 1px var(--dn-border);
+}
+.board-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+
 .in-column .board-tile {
   width: 36px;
   height: 36px;
@@ -1105,6 +1118,101 @@ a.board-title:focus-visible { outline: 2px solid var(--dn-selection); outline-of
 .board-meta {
   font-size: 11px;
   color: var(--dn-text-muted);
+}
+
+/* A convention board: the tile and title side by side, cons.fyi details underneath. */
+.card .board-card.convention-board {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 1px;
+  align-items: center;
+  padding: 10px 12px 12px;
+  text-align: left;
+  background: var(--dn-card);
+  border-radius: inherit;
+}
+
+:root[data-theme='light'] .card.free .convention-board {
+  box-shadow: 0 1px 2px rgb(60 40 20 / 0.12), 0 0 0 1px rgb(60 40 20 / 0.06);
+}
+
+.convention-board .board-tile {
+  grid-row: span 2;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+}
+
+.convention-board .board-title,
+.convention-board .board-meta,
+.convention-board .board-title-input {
+  grid-column: 2;
+  text-align: left;
+}
+
+.convention-board .board-title {
+  font-size: 14px;
+  align-self: end;
+}
+
+.convention-board .board-meta {
+  align-self: start;
+}
+
+.convention-details {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.convention-name,
+.convention-dates {
+  font-weight: 600;
+}
+
+.convention-canceled {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--dn-card-collar-bg);
+  color: var(--dn-card-collar-text);
+  font-size: 11.5px;
+}
+
+.convention-venue,
+.convention-pending,
+.convention-checked {
+  color: var(--dn-text-muted);
+}
+
+.convention-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.convention-links a {
+  color: inherit;
+}
+
+a.convention-venue {
+  align-self: flex-start;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+}
+html[data-input='mouse'] a.convention-venue:hover {
+  color: var(--dn-text);
+  text-decoration-color: currentColor;
+}
+
+.convention-checked {
+  font-size: 11px;
 }
 
 /* images */
@@ -1332,6 +1440,25 @@ html[data-input="mouse"] .link-title:hover {
   border: 1px dashed var(--dn-border);
   border-radius: 6px;
 }
+
+/* Watched films and shows folded away (board menu → Fold away done tasks). Same look as a list's "3 done" row. */
+.column-watched-toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dn-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+html[data-input='mouse'] .column-watched-toggle:hover { background: var(--dn-card-hover); }
+.column-watched-toggle:focus-visible { outline: 2px solid var(--dn-selection); outline-offset: -2px; }
+.column-watched-toggle[aria-expanded='true'] .column-watched-chevron { transform: rotate(180deg); }
 
 .drop-line {
   height: 3px;

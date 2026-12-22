@@ -161,7 +161,7 @@ test('image and link cards leave their handles unclipped, outside the card edge'
   expect(await image.locator('.image-card').evaluate((el) => getComputedStyle(el).overflow)).toBe('hidden')
   expect(await image.evaluate((el) => getComputedStyle(el).overflow)).toBe('visible')
 
-  await seedCards(page, [{ type: 'link', x: 0, y: 0, content: { url: `${FIXTURES}/og.html`, title: 'A good walk', status: 'ok' } }])
+  await seedCards(page, [{ type: 'link', x: 400, y: 0, content: { url: `${FIXTURES}/og.html`, title: 'A good walk', status: 'ok' } }])
   const link = page.locator('[data-testid="card"][data-type="link"]')
   await link.locator('.link-host').click()
   await expect(link).toHaveClass(/selected/)

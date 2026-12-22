@@ -1,5 +1,5 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
-import { calendarDay, removedTaskFields, taskField, taskPlan, type TaskPlan, doneLabel, newId, sameOrder, settleItems, toggleItem, type Card, type Id, type TodoItem } from '@doggynote/core'
+import { calendarDay, removedTaskFields, taskField, taskPlan, type TaskPlan, doneLabel, newId, sameOrder, settleItems, toggleItem, type Card, type TodoItem } from '@doggynote/core'
 import { COPY } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
 import { editFields, editIsNewCard, endEdit, onEndEdit } from '../state/ui.ts'
@@ -9,7 +9,7 @@ import type { CardProps } from '../canvas/CardView.tsx'
 import { invalidateMountedLayout } from '../canvas/layout.ts'
 import { connectPreview } from '../canvas/dnd.ts'
 import { connectMode, isSelected } from '../state/ui.ts'
-import { clock, noteTick, postponeSettle, recentlyTicked, scheduleSettle, sortsDone } from '../state/todos.ts'
+import { clock, doneExpanded, hidesDone, noteTick, postponeSettle, recentlyTicked, scheduleSettle, sortsDone, toggleDoneExpanded } from '../state/todos.ts'
 
 type Content = Card<'todo'>['content']
 
@@ -27,9 +27,6 @@ onEndEdit((id) => {
 })
 
 const [cheer, setCheer] = createSignal<string | null>(null)
-/** Lists whose folded done tasks are open on this device (not synced). */
-const [expanded, setExpanded] = createSignal(new Set<Id>())
-const toggleExpanded = (id: Id) => setExpanded((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n })
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 /** Rows glide to their new place when the order changes (FLIP on the rows only). */
@@ -89,7 +86,7 @@ export function TodoCard(props: CardProps<'todo'>) {
   const content = () => props.card.content
   const setContent = (next: Content) => doc.transient(id, { content: next } as Partial<Card>)
   const done = () => content().items.filter((i) => i.done).length
-  const folded = () => !!content().hideDone && done() > 0 && !expanded().has(id)
+  const folded = () => hidesDone(props.card) && done() > 0 && !doneExpanded(id)
   // A list that arrives out of order (synced, from an agent, older lists) is
   // tidied once when shown, if sorting is on: not an undo step.
   onMount(() => {
@@ -168,9 +165,9 @@ export function TodoCard(props: CardProps<'todo'>) {
                     </li>
                   )}
                 </For>
-                <Show when={content().hideDone && done() > 0}>
+                <Show when={hidesDone(props.card) && done() > 0}>
                   <li class="todo-done-row">
-                    <button class="todo-done-toggle" data-nodrag data-testid="todo-done-toggle" aria-expanded={!folded()} onClick={() => toggleExpanded(id)}>
+                    <button class="todo-done-toggle" data-nodrag data-testid="todo-done-toggle" aria-expanded={!folded()} onClick={() => toggleDoneExpanded(id)}>
                       <Icon name="check" size={12} />
                       {done()} done
                       <Icon name="chevronDown" class="todo-done-chevron" size={10} />
@@ -178,7 +175,7 @@ export function TodoCard(props: CardProps<'todo'>) {
                   </li>
                 </Show>
               </ul>
-              <Show when={content().items.length > 1 && !content().hideDone}>
+              <Show when={content().items.length > 1 && !hidesDone(props.card)}>
                 <div class="todo-progress">
                   {done()}/{content().items.length} done
                 </div>

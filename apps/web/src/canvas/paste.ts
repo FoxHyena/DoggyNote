@@ -1,10 +1,11 @@
 import { areaAt } from '../state/areas.ts'
-import { DEFAULT_SIZE, isAlive, guessHeader, looksTabular, smartUrl, parseTsv, safeHref, tableFromGrid, tableColumns, type Card, type Id, type Vec } from '@doggynote/core'
+import { DEFAULT_SIZE, conventionId, isAlive, guessHeader, looksTabular, smartUrl, parseTsv, safeHref, tableFromGrid, tableColumns, type Card, type Id, type Vec } from '@doggynote/core'
 import { COPY } from '@doggynote/theme'
 import { createCard, createNoteWithText, type Placement } from '../state/actions.ts'
 import { beginImageBatch, importImage } from '../state/assets.ts'
 import { unfurl } from '../state/unfurl.ts'
 import { resolveMovie } from '../state/movies.ts'
+import { addConvention } from '../state/conventions.ts'
 import { revealCard } from './Canvas.tsx'
 import { canEditBoard } from '../state/access.ts'
 import { getBoard } from '../state/doc.ts'
@@ -71,6 +72,9 @@ export function addText(text: string, at: Vec, onBoard?: Id, title?: string) {
   if (!t) return
   if (looksTabular(text)) return void addTable(text, { at }, onBoard)
   const href = safeHref(t)
+  // A convention link makes the convention's own board (in an Inbox, its link card).
+  const convention = href && !/\s/.test(t) ? conventionId(href) : null
+  if (convention) return void addConvention({ at }, convention, undefined, undefined, onBoard)
   const source = href && !/\s/.test(t) ? smartUrl(href) : null
   if (source) {
     const id = createCard(source.type, { at }, { content: source.content, edit: false, boardId: onBoard })
