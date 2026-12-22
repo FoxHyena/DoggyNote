@@ -27,6 +27,14 @@ describe('public docs boundary', () => {
     a.sections[0].flow.correction = ''
     expect(() => validateArticle(a)).toThrow(/correction/)
   })
+  it('takes code as a list of lines, in a section or a step', () => {
+    const section = (code: unknown) => article({ sections: [{ id: 'start', title: 'Start', code: code as string[] }] })
+    expect(() => validateArticle(section(['if (a < b) {', '', '  go()', '}']))).not.toThrow()
+    for (const code of ['go()', [], [''], ['', 'go()'], ['go()', ''], ['one\ntwo'], [1]]) expect(() => validateArticle(section(code))).toThrow(/list of lines/)
+    const step = (code: unknown) => article({ sections: [{ id: 'start', title: 'Start', flow: { entry: 'Open a terminal.', steps: [{ action: 'Run it.', code: code as string[], result: 'It runs.' }], completion: 'Done.', correction: 'Stop it.' } }] })
+    expect(() => validateArticle(step(['pnpm dev']))).not.toThrow()
+    expect(() => validateArticle(step('pnpm dev'))).toThrow(/list of lines/)
+  })
   it('rejects duplicate anchors, credential-bearing/private images and unsafe links', () => {
     const section = article().sections[0]
     expect(() => validateArticle(article({ sections: [section, section] }))).toThrow(/Duplicate heading/)

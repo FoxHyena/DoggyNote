@@ -1,0 +1,255 @@
+{
+  "slug": "build-an-extension",
+  "category": "developers",
+  "kind": "task",
+  "title": "Build an extension",
+  "summary": "Make a small app that runs in a card on a board, with a live preview on your own computer.",
+  "status": "published",
+  "order": 900,
+  "benefit": "Add something DoggyNote doesn't have yet: a shared timer, a dice roller, a drawing game.",
+  "outcome": "A working extension in a folder of your own, ready to change and publish.",
+  "prerequisites": [
+    "You know some JavaScript.",
+    "Git, Node 22 or newer, and pnpm (npm install -g pnpm).",
+    "A Mac or Linux. The preview hasn't been tried on Windows."
+  ],
+  "keywords": ["developer", "develop", "code", "javascript", "plugin", "add-on", "app", "widget", "api", "dn", "react", "typescript"],
+  "sections": [
+    {
+      "id": "overview",
+      "title": "What an extension is",
+      "paragraphs": [
+        "An extension is a small web page that runs inside a card. Everyone on the board sees the same thing, live: if one person presses a button, it changes for all of them.",
+        "You build it on your own computer. The preview runs the real app and server there, so what works in the preview works on the site. Nobody else sees it until you publish."
+      ]
+    },
+    {
+      "id": "make-your-first",
+      "title": "Make your first one",
+      "flow": {
+        "entry": "Open a terminal in the folder where you keep your projects.",
+        "steps": [
+          {
+            "action": "Get the DoggyNote folder. It has the commands you need.",
+            "code": ["git clone https://github.com/FoxHyena/DoggyNote.git", "cd DoggyNote", "pnpm install"],
+            "result": "You do this once. Run every command below from this folder."
+          },
+          {
+            "action": "Make an extension from the template.",
+            "code": ["pnpm extension:new ../my-timer"],
+            "result": "A my-timer folder appears next to DoggyNote. Its name becomes the extension's id."
+          },
+          {
+            "action": "Start the preview.",
+            "code": ["pnpm extension:dev ../my-timer"],
+            "result": "It prints an address, usually http://localhost:5200. The first start is slower, because it builds the app."
+          },
+          {
+            "action": "Open that address in your browser.",
+            "result": "You're two people side by side, Rex and Fido, on the same board. Your extension is the card in the middle."
+          },
+          {
+            "action": "Double-click Rex's card and choose Give a treat.",
+            "result": "The count goes up for both, and Fido is told that someone gave a treat."
+          },
+          {
+            "action": "Open index.js from the my-timer folder, change 'Give a treat' to something else and save.",
+            "result": "Both cards change within about a second, and keep their count."
+          }
+        ],
+        "completion": "Press Ctrl+C in the terminal to stop the preview. Your files stay as they are. The preview's board starts empty each time.",
+        "correction": "Delete the my-timer folder. Nothing has left your computer."
+      },
+      "figures": [{
+        "src": "/docs/assets/build-an-extension/preview.png",
+        "darkSrc": "/docs/assets/build-an-extension/preview-dark.png",
+        "alt": "The preview shows the same board twice, for Rex on the left and Fido on the right. Both have a card with the same number of treats and a Give a treat button. Rex's card is outlined because Rex is using it. Fido's also says Someone gave a treat!",
+        "caption": "The preview, just after Rex gave a treat.",
+        "width": 1280,
+        "height": 640
+      }]
+    },
+    {
+      "id": "how-the-code-works",
+      "title": "How the code works",
+      "paragraphs": [
+        "Your code starts in index.js. It draws inside the page's app element, and talks to the board through dn, which is there before your code runs.",
+        "This is a whole extension: a score that anyone can add to. Read dn.data to draw, and call dn.set to save."
+      ],
+      "code": [
+        "const app = document.getElementById('app')",
+        "const add = document.createElement('button')",
+        "app.append(add)",
+        "",
+        "dn.on = () => {",
+        "  const score = dn.data.score ?? 0",
+        "  add.textContent = `Score: ${score}`",
+        "}",
+        "",
+        "add.onclick = () => {",
+        "  const score = (dn.data.score ?? 0) + 1",
+        "  dn.set({ score }, `Score: ${score}`)",
+        "}"
+      ]
+    },
+    {
+      "id": "what-dn-can-do",
+      "title": "Everything dn can do",
+      "paragraphs": ["Most code editors show this as you type. They read it from dn.d.ts in your folder."],
+      "code": [
+        "// The values saved on this card.",
+        "dn.data.score",
+        "",
+        "// Your drawing function. Runs at the start,",
+        "// and after every change by anyone.",
+        "dn.on = () => {}",
+        "",
+        "// Save values for everyone. The text shows",
+        "// on the card when it isn't running.",
+        "dn.set({ score: 3 }, 'Score: 3')",
+        "",
+        "// Remove a value.",
+        "dn.set({ score: null })",
+        "",
+        "// True while this person is using the card.",
+        "dn.active",
+        "",
+        "// Tell everyone else who has the card open,",
+        "// right now. Never saved.",
+        "dn.broadcast({ wag: true })",
+        "",
+        "// Messages from the others. `from` tells",
+        "// people apart, but isn't a name.",
+        "dn.onMessage = (message, from) => {}",
+        "",
+        "// The time in milliseconds,",
+        "// the same for everyone.",
+        "dn.now()",
+        "",
+        "// Which features this copy of DoggyNote has.",
+        "// 1 today.",
+        "dn.version"
+      ]
+    },
+    {
+      "id": "saving",
+      "title": "Three things to know about saving",
+      "paragraphs": [
+        "Saving works only while someone is using the card. That's from double-click until Escape or a click outside. A card that's only being watched can show changes, but not make them. The same goes for dn.broadcast.",
+        "If two people save the same name at once, the last one wins. Different names never clash. So give each person or item a name of its own, such as vote_a1, and keep things that belong together in one value.",
+        "A timer saves once, not every second. Save the time it ends, and let each screen work out what's left:"
+      ],
+      "code": ["dn.set({ endsAt: dn.now() + 60000 })", "", "const left = dn.data.endsAt - dn.now()"]
+    },
+    {
+      "id": "files-and-libraries",
+      "title": "Add styles, pictures and libraries",
+      "paragraphs": [
+        "index.js can import your other files, packages from npm, TypeScript and JSX. Everything becomes one script, which can be 1 MB at most.",
+        "Pictures can be .png, .jpg, .webp, .gif or .svg, and sounds .mp3 or .wav. Fonts (.woff2) and WebAssembly (.wasm) work too."
+      ],
+      "code": [
+        "// Adds the styles to the page.",
+        "import './style.css'",
+        "",
+        "// An address to use in an img.",
+        "import dog from './dog.png'",
+        "",
+        "// new Audio(woof).play()",
+        "import woof from './woof.mp3'"
+      ]
+    },
+    {
+      "id": "react",
+      "title": "Use React",
+      "paragraphs": [
+        "For React, run npm init -y and npm install react react-dom in your extension's folder. In extension.json, set main to index.jsx. Then redraw whenever dn changes:"
+      ],
+      "code": [
+        "import { useEffect, useReducer } from 'react'",
+        "import { createRoot } from 'react-dom/client'",
+        "",
+        "function App() {",
+        "  const [, redraw] = useReducer(n => n + 1, 0)",
+        "  useEffect(() => {",
+        "    dn.on = redraw",
+        "    redraw()",
+        "  }, [])",
+        "  const score = dn.data.score ?? 0",
+        "  const add = () => {",
+        "    dn.set({ score: score + 1 })",
+        "  }",
+        "  return (",
+        "    <button onClick={add}>",
+        "      Score: {score}",
+        "    </button>",
+        "  )",
+        "}",
+        "",
+        "createRoot(document.getElementById('app'))",
+        "  .render(<App />)"
+      ]
+    },
+    {
+      "id": "other-frameworks",
+      "title": "Use another framework",
+      "paragraphs": [
+        "For Svelte, Vue, Solid or a build of your own, have it write one plain script, and set main to that file, such as dist/index.js. The preview updates whenever the file changes.",
+        "Versions of these that compile in the browser don't work, because they need eval."
+      ]
+    },
+    {
+      "id": "looks",
+      "title": "Match the board's colours",
+      "paragraphs": [
+        "The theme's colours are CSS variables, and they follow light and dark by themselves. The ones you'll use most are in the example below.",
+        "Set the card's height in extension.json, from 60 to 800. People can make the card wider or narrower and use it on a phone, so let things wrap, and make buttons at least 44 pixels tall."
+      ],
+      "code": [
+        "button {",
+        "  min-height: 44px;",
+        "  background: var(--accent);",
+        "  color: var(--accentText);",
+        "}",
+        "",
+        "/* Also: --text, --textMuted, --errorText,",
+        "   --panel, --card and --border. */"
+      ]
+    },
+    {
+      "id": "limits",
+      "title": "What an extension can't do",
+      "paragraphs": [
+        "Nobody reviews each version of your code, so the page it runs in is closed off instead.",
+        "No network: fetch doesn't work, and neither do images, fonts or scripts from other addresses. Import them instead. No browser storage: save with dn.set.",
+        "No frames, workers, eval, popups or confirm(). HTML that contains an iframe, a script or srcdoc is refused, and so are document.write and DOMParser. It also can't find out who anyone is.",
+        "A card can save 64 values and 32 KB in all. Live messages can be 8 KB in 50 milliseconds. At most 8 extensions run at once on a screen. The others show their saved text, and while you use one, the rest pause."
+      ],
+      "callout": {
+        "title": "Show other people's text with textContent",
+        "text": "Don't put saved values or messages into innerHTML. Someone else may have written them."
+      }
+    },
+    {
+      "id": "problems",
+      "title": "When something goes wrong",
+      "paragraphs": [
+        "If your code doesn't build, the preview says which file and line to fix. The last version that worked keeps running.",
+        "If it fails while it runs, the card shows the first error. In the preview both people see it, with your file and line. On the site only you and admins do. It also shows anything that was refused, such as a network request or a save that was too big.",
+        "To look closer, open your browser's developer tools. In the preview they show your own files, unless a big library leaves no room for that.",
+        "If the port is already in use, choose another:"
+      ],
+      "code": ["pnpm extension:dev ../my-timer --port 5210"]
+    },
+    {
+      "id": "next",
+      "title": "Put it on the site",
+      "paragraphs": ["When it works in the preview, one command publishes it."],
+      "links": [
+        { "label": "Publish an extension", "href": "/docs/publish-an-extension" },
+        { "label": "The full reference, on GitHub", "href": "https://github.com/FoxHyena/DoggyNote/blob/main/docs/building-extensions.md" }
+      ]
+    }
+  ],
+  "related": ["publish-an-extension"]
+}

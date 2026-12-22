@@ -1,0 +1,118 @@
+{
+  "slug": "publish-an-extension",
+  "category": "developers",
+  "kind": "task",
+  "title": "Publish an extension",
+  "summary": "Put your extension on the site with one command, then update it or go back a version whenever you like.",
+  "status": "published",
+  "order": 910,
+  "benefit": "Let everyone add what you made to their own boards.",
+  "outcome": "Your extension under Smart card, for everyone, with new versions going live by themselves.",
+  "prerequisites": [
+    "An extension that works in the preview.",
+    "An account on the DoggyNote you're publishing to.",
+    "Extensions in your account menu. If it isn't there, they're turned off on that site."
+  ],
+  "keywords": ["developer", "code", "plugin", "add-on", "release", "deploy", "update", "version", "key", "approve", "ci"],
+  "sections": [
+    {
+      "id": "overview",
+      "title": "How publishing works",
+      "paragraphs": [
+        "One command sends your code to the site. The first time, an admin has to approve the extension. After that, every new version you publish goes live by itself.",
+        "So an admin who approves it is trusting you with later versions too. What limits an extension is the closed-off page it runs in, not a review."
+      ],
+      "links": [{ "label": "What an extension can't do", "href": "/docs/build-an-extension#limits" }]
+    },
+    {
+      "id": "first-time",
+      "title": "Publish it the first time",
+      "flow": {
+        "entry": "Sign in to DoggyNote and open the account menu at the top right.",
+        "steps": [
+          {
+            "action": "Choose Extensions, then Make a key, and copy the key.",
+            "result": "It's shown once. Keep it private: anyone who has it can publish as you."
+          },
+          {
+            "action": "In a terminal, in the DoggyNote folder, publish with your key.",
+            "code": ["export DOGGYNOTE_EXTENSION_KEY=dn_ext_…", "pnpm extension:publish ../my-timer"],
+            "result": "It says Published my-timer, version 1, and that an admin has to approve it."
+          },
+          {
+            "action": "Ask an admin to open Extensions in their account menu and choose Approve.",
+            "result": "Its status there changes to Version 1 is live."
+          },
+          {
+            "action": "On a board, choose Smart card in the tools on the left, then your extension. On a phone, tap + first.",
+            "result": "Its card appears on the board, and everyone there can use it."
+          }
+        ],
+        "completion": "It's now under Smart card for everyone on the site, not only you.",
+        "correction": "Publish a better version, or ask an admin to turn it off. To take a card off a board, remove it like any other card."
+      },
+      "figures": [{
+        "src": "/docs/assets/publish-an-extension/your-extensions.png",
+        "darkSrc": "/docs/assets/publish-an-extension/your-extensions-dark.png",
+        "alt": "The Extensions window lists Snack vote, waiting for an admin to approve it, and Treat jar, whose version 2 is live, with a menu of its versions. Below, under Publish your own, the publish key shows when it was made and how long it works, with Remove and Replace.",
+        "caption": "Your extensions and your publish key, in the account menu under Extensions.",
+        "width": 676,
+        "height": 521
+      }]
+    },
+    {
+      "id": "update",
+      "title": "Publish a new version",
+      "paragraphs": [
+        "Run the same command again. There's nothing to approve this time. In a new terminal, set your key again first.",
+        "Open boards get the new version within a minute, and cards keep their saved values. Someone who is using the card at that moment gets it when they finish. So make sure new code can read what the old code saved."
+      ],
+      "code": ["pnpm extension:publish ../my-timer"]
+    },
+    {
+      "id": "extension-json",
+      "title": "Change its name or height",
+      "paragraphs": [
+        "Both are in extension.json, in your extension's folder. Change them and publish. The name can be up to 60 characters and the height from 60 to 800. Cards already on a board keep the height they were added with.",
+        "The id can't change once it's published, and it belongs to whoever published it first. It's 2 to 40 small letters, digits or dashes, starting with a letter. main is the file where your code starts."
+      ],
+      "code": ["{", "  \"id\": \"my-timer\",", "  \"name\": \"My timer\",", "  \"height\": 180,", "  \"main\": \"index.js\"", "}"]
+    },
+    {
+      "id": "look-after",
+      "title": "Go back a version, or turn it off",
+      "paragraphs": [
+        "To go back, open Extensions in your account menu and pick an earlier version from the menu under its name. The last 20 are kept. The next one you publish goes live as usual.",
+        "An admin can turn an extension off. It stops within a minute on open boards. Cards keep their saved values and show their last saved text, and new versions wait until it's turned back on."
+      ]
+    },
+    {
+      "id": "key",
+      "title": "Look after your key",
+      "paragraphs": [
+        "A key works for a year. It can publish your extensions and nothing else. If you lose it, choose Replace in Extensions: you get a new one, and the old one stops working. Changing your password also stops it."
+      ]
+    },
+    {
+      "id": "elsewhere",
+      "title": "Publish from CI, or to another site",
+      "paragraphs": [
+        "To publish from CI or a home server, you don't need all of DoggyNote. Copy its packages/extension-kit folder there and run the commands below, with DOGGYNOTE_EXTENSION_KEY set as a secret.",
+        "Extensions go to notepad.dog. To publish to another DoggyNote, set DOGGYNOTE_URL to its address, and use a key from that site."
+      ],
+      "code": ["cd extension-kit", "npm install", "node publish.mjs ../my-timer"]
+    },
+    {
+      "id": "problems",
+      "title": "If it won't publish",
+      "paragraphs": [
+        "\"That publish key is wrong, replaced or expired\": make a new key in Extensions and use that one.",
+        "\"Someone else already uses that id\": choose another id in extension.json.",
+        "\"The code is … MB with everything it imports\": it can be 1 MB at most. Use smaller pictures and sounds, or a smaller library.",
+        "One person can have 20 extensions."
+      ],
+      "links": [{ "label": "The full reference, on GitHub", "href": "https://github.com/FoxHyena/DoggyNote/blob/main/docs/publishing-extensions.md" }]
+    }
+  ],
+  "related": ["build-an-extension"]
+}

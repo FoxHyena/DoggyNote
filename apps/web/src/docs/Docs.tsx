@@ -20,7 +20,7 @@ function search(query: string): Article[] {
   const ranked = articles.flatMap((a, index) => {
     const title = fold(a.title)
     const tagged = fold([...(a.keywords ?? []), a.summary, categories[a.category], ...a.sections.map(s => s.title)].join(' '))
-    const body = fold([a.benefit, a.outcome, ...a.sections.flatMap(s => [...(s.paragraphs ?? []), s.callout?.text ?? '', s.flow?.entry ?? '', ...(s.flow?.steps.flatMap(st => [st.action, st.result]) ?? [])])].join(' '))
+    const body = fold([a.benefit, a.outcome, ...a.sections.flatMap(s => [...(s.paragraphs ?? []), ...(s.code ?? []), s.callout?.text ?? '', s.flow?.entry ?? '', ...(s.flow?.steps.flatMap(st => [st.action, ...(st.code ?? []), st.result]) ?? [])])].join(' '))
     let score = 0
     for (const w of words) {
       const points = starts(title, w) ? 3 : starts(tagged, w) ? 2 : starts(body, w) ? 1 : 0
@@ -41,14 +41,20 @@ function GuideList(props: { articles: Article[]; level: 3 | 4 }) {
   return <ul class="docs-guide-list"><For each={props.articles}>{a => <li><a class="docs-guide-row" href={href(a)}><Dynamic component={`h${props.level}`} class="docs-guide-title">{a.title}</Dynamic><Show when={a.kind !== 'task'}><span class="docs-meta">{kinds[a.kind]}</span></Show><p>{a.summary}</p></a></li>}</For></ul>
 }
 
+/** Commands and code, as text. Long lines wrap, so there's nothing to scroll sideways on a phone. */
+function Code(props: { lines: string[] }) {
+  return <pre class="docs-code"><code>{props.lines.join('\n')}</code></pre>
+}
+
 function ArticleSection(props: { section: Section }) {
   const s = () => props.section
   return <section class="docs-section" aria-labelledby={s().id}>
     <h2 id={s().id} tabindex="-1"><a href={`#${s().id}`}>{s().title}<span class="docs-anchor" aria-hidden="true"> #</span></a></h2>
     <For each={s().paragraphs}>{paragraph => <p>{paragraph}</p>}</For>
+    <Show when={s().code}>{lines => <Code lines={lines()} />}</Show>
     <Show when={s().flow}>{flow => <div class="docs-flow">
       <p><strong>Start here.</strong> {flow().entry}</p>
-      <ol><For each={flow().steps}>{step => <li><p class="docs-action">{step.action}</p><p>{step.result}</p></li>}</For></ol>
+      <ol><For each={flow().steps}>{step => <li><p class="docs-action">{step.action}</p><Show when={step.code}>{lines => <Code lines={lines()} />}</Show><p>{step.result}</p></li>}</For></ol>
       <div class="docs-flow-end"><p><strong>When you’re done.</strong> {flow().completion}</p><p><strong>Change your mind?</strong> {flow().correction}</p></div>
     </div>}</Show>
     <Show when={s().callout}>{callout => <aside class="docs-callout"><strong>{callout().title}</strong><p>{callout().text}</p></aside>}</Show>

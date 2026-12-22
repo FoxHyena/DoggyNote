@@ -6,14 +6,16 @@ export const categories = {
   'writing-drawing': 'Writing & drawing',
   sharing: 'Sharing',
   reference: 'Reference',
+  developers: 'For developers',
 } as const
 export type DocLink = { label: string; href: string }
 /** `darkSrc` is the same shot in the dark theme, at the same size; readers see the one matching their appearance. */
 export type Figure = { src: string; darkSrc?: string; alt: string; caption: string; width: number; height: number }
+/** `code` is a list of lines, shown exactly as written. */
 export type Section = {
-  id: string; title: string; paragraphs?: string[]; links?: DocLink[]
+  id: string; title: string; paragraphs?: string[]; code?: string[]; links?: DocLink[]
   callout?: { title: string; text: string }
-  flow?: { entry: string; steps: { action: string; result: string }[]; completion: string; correction: string }
+  flow?: { entry: string; steps: { action: string; code?: string[]; result: string }[]; completion: string; correction: string }
   figures?: Figure[]
 }
 export type Article = {
@@ -40,6 +42,8 @@ export function validateArticle(value: unknown): asserts value is Article {
   require(typeof value.order === 'number' && Number.isFinite(value.order), 'order must be finite')
   require((value.title as string).length <= 120 && (value.summary as string).length <= 240, 'Title/summary too long')
   const strings = (v: unknown) => list(v) && v.every(text)
+  // Blank lines are fine between others.
+  const code = (v: unknown) => list(v) && v.every(line => typeof line === 'string' && !/[\r\n]/.test(line)) && text(v[0]) && text(v.at(-1))
   if (value.prerequisites !== undefined) require(strings(value.prerequisites), 'prerequisites must contain text')
   // Other words people search with, such as "color" or "photo"; never shown.
   if (value.keywords !== undefined) require(strings(value.keywords), 'keywords must contain text')
@@ -53,15 +57,17 @@ export function validateArticle(value: unknown): asserts value is Article {
     require(record(section) && text(section.id) && slugPattern.test(section.id) && text(section.title), 'Section id/title required')
     require(!['root', 'dn-theme', 'docs-main', 'docs-navigation'].includes(section.id), `Reserved heading id ${section.id}`)
     require(!ids.has(section.id), `Duplicate heading ${section.id}`); ids.add(section.id)
-    require(Object.keys(section).every(k => ['id','title','paragraphs','links','callout','flow','figures'].includes(k)), 'Unknown section field')
-    require(['paragraphs','links','callout','flow','figures'].some(k => section[k] !== undefined), 'Empty section')
+    require(Object.keys(section).every(k => ['id','title','paragraphs','code','links','callout','flow','figures'].includes(k)), 'Unknown section field')
+    require(['paragraphs','code','links','callout','flow','figures'].some(k => section[k] !== undefined), 'Empty section')
     if (section.paragraphs !== undefined) require(strings(section.paragraphs), 'paragraphs must contain text')
+    if (section.code !== undefined) require(code(section.code), 'code must be a list of lines')
     if (section.links !== undefined) require(links(section.links) && list(section.links), 'Section links must contain valid links')
     if (section.callout !== undefined) require(record(section.callout) && text(section.callout.title) && text(section.callout.text), 'Callout title/text required')
     if (section.flow !== undefined) {
       const f = section.flow
       require(record(f) && text(f.entry) && text(f.completion) && text(f.correction) && list(f.steps), 'Flow requires entry, steps, completion, correction')
-      require(f.steps.every(s => record(s) && text(s.action) && text(s.result)), 'Every step needs action/result'); flows++
+      require(f.steps.every(s => record(s) && text(s.action) && text(s.result)), 'Every step needs action/result')
+      require(f.steps.every(s => record(s) && (s.code === undefined || code(s.code))), 'code must be a list of lines'); flows++
     }
     if (section.figures !== undefined) {
       require(list(section.figures), 'figures must not be empty')

@@ -2,6 +2,8 @@
 
 An extension is a small app that runs in a card on a board. It can be anything that fits in one page: a shared timer, a dice roller, a drawing game. Everyone on the board sees the same thing, live.
 
+This is the full reference. The guide on the site is https://notepad.dog/docs/build-an-extension, from `apps/web/src/docs/content/build-an-extension.json`. When something here changes, change it there too.
+
 You need this repo, Node 22 and `pnpm install` once. Run the commands from the DoggyNote folder; the extension itself can live anywhere.
 
 ## Start
