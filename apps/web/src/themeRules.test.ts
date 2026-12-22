@@ -13,7 +13,7 @@ const ALLOWED: Record<string, string[]> = {
   'cards/sketch.css': ['pointer-events'],
 }
 // Code that knows the theme, all of it to pick a colour. Adding a file here? Check that it can't change a size or a place.
-const READS_THEME = ['canvas/LodLayer.tsx', 'drawing/BoardInk.tsx', 'state/realtime.ts', 'ui/ColorDots.tsx', 'ui/Labels.tsx']
+const READS_THEME = ['canvas/LodLayer.tsx', 'cards/ExtensionCard.tsx', 'drawing/BoardInk.tsx', 'state/realtime.ts', 'ui/ColorDots.tsx', 'ui/Labels.tsx']
 
 const src = fileURLToPath(new URL('.', import.meta.url))
 const all = readdirSync(src, { recursive: true, encoding: 'utf8' })

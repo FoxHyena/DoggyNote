@@ -1,0 +1,99 @@
+# Extensions: step 1 prototype
+
+Question: can a board run someone else's web page inside a card, quickly and without giving it anything it shouldn't have?
+
+Nothing here reaches users. The test pages are served, and the `extension` card type accepted, only where `DEV_DIAG=1` (never set in production). The app draws the card only with `VITE_PROTO_EXTENSIONS=1` or `localStorage['doggynote.proto.extensions'] = '1'`; otherwise it's the usual unknown-card placeholder.
+
+## How it works
+
+- `ExtensionCard.tsx` loads the page in `<iframe sandbox="allow-scripts">`, so it has an origin of its own: no cookies, storage or access to the app.
+- The page talks to its card over a `MessagePort`. It gets the theme and its own data. It can write (32 KB at most) only while the person is using the card, and for half a second after, so a field that saves on change isn't lost.
+- Double-click or double-tap to use it; Escape or a press on the board to leave. One session of use is one undo step.
+- While one is in use, the others don't run (see 5 below).
+- A cap on live frames (`claimFrame`). Cards over the cap show their text summary. The one being used always runs, and takes an idle card's place if the cap is reached.
+
+## What we learned
+
+1. **An idle frame needs a cover over it.** `inert` and `pointer-events: none` stop the mouse, but WebKit still sent real touches into the frame, and the board never saw them. Simulated swipes in Playwright hid this; real taps showed it.
+2. **The sandbox and CSP alone don't stop the page reaching the internet.** WebRTC isn't covered by `default-src 'none'`. Removing it from the page isn't enough, because a script in a `srcdoc` child frame gets a fresh copy: packets left the browser in both engines.
+   Trusted Types (`require-trusted-types-for 'script'; trusted-types 'none'`) closed that route in the versions tested. It also forbids `innerHTML` in extensions.
+   - It doesn't cover markup in the page's own HTML. So a package should be **one script file that our page loads**, not an HTML file.
+   - A browser without Trusted Types keeps the gap, so admin review of uploads still matters.
+3. **The app's own CSP has a job too.** The frame can navigate itself, carrying data in the address. The site's `_headers` (and `frame-src` in the Mac app) is what stops that; Vite's preview server has no such headers, and there it got out.
+4. **In the Mac app the frame can post to Tauri's native message handler.** Tauri refused the call, because the frame doesn't have the app's invoke key. Keep a test for this when Tauri is upgraded.
+   Everything else in the hostile page was blocked there too, in a release build: cookies, storage, the app's page, network requests, popups, and navigating away with data in the address.
+5. **An idle page could read what you type elsewhere.** `inert` doesn't stop it calling `focus()`. In Chromium a hostile idle card caught text typed into an ordinary note; in iOS Safari it caught text typed into another extension. Headless WebKit showed neither. Two rules close it in what we tested:
+   - While an extension is in use, the others are unloaded. Focus moving from one frame to another is invisible to the app, so it can't be caught any other way.
+   - An extension that takes focus while idle is stopped until reload, and the keyboard goes back where it was. This reacts after the fact, so a key could still slip through; none did in the tests.
+   - Decided since: a page runs only while it's in use, and anything that must carry on runs in the background instead (below). The prototype doesn't do this yet; it still runs idle pages.
+6. **The board can't see a text cursor inside a frame**, so on a phone the keyboard covered the field being typed in. The page now reports where its field is, limited to its own card, and the board pans to it. That belongs in the starter kit.
+
+## Where extensions are served (decided 2026-12-21, not built)
+
+Rule 11 in `CLAUDE.md` says uploaded files never run as pages. The maintainer agreed to one exception, for extensions an admin has approved:
+
+- They're served from a separate address of their own, never one that serves the app or its API (`notepad.dog`, `www.` or the old `workers.dev` address). A page that escapes its frame then still has no one's session or boards.
+- The frame stays sandboxed, without `allow-same-origin`, and keeps the CSP and Trusted Types rules above.
+- Every other uploaded file is still only a download.
+
+The prototype's two test pages come from the app's own address, which is fine only because they're hard-coded and off in production. The address itself isn't chosen. The app's `frame-src` (the site's `_headers` and `tauri.conf.json`) will need to allow it.
+
+## Running in the background (decided, not built)
+
+For running timers and notifications, an extension on a board can ask to run in the background.
+
+- **Each person decides for themselves**, per board and extension, and can take it back. It runs only for people who approved it, whether or not that board is open. Everyone else sees the card's summary. It stops when someone loses access to the board, or the extension is removed or switched off.
+- **It runs as a worker, not a page.** A worker has no page, so it can't take the keyboard. In a quick test (headless WebKit and Chromium, not in this branch), a worker inside a sandboxed frame kept its timers running and couldn't reach the network, storage, cookies or WebRTC, and typing in the app was untouched. It still needs checking in the Mac app and iOS Safari.
+- **DoggyNote does the visible part.** The extension says "a timer started at 14:05" or "notify at 15:00"; the app draws the running time and shows the notification. The worker can't show one itself.
+- **It can't change shared data.** Several people may be running the same code at once, so each change would be made several times.
+- **DoggyNote open on another board:** the worker keeps running. macOS paused the test app's page while its window was covered. Tauri's `backgroundThrottling: "disabled"` should prevent that on macOS 14 and later, but it's untested, and so is its battery cost. Phones will still pause it.
+- **DoggyNote closed:** no extension code can run on that device. The server keeps the times the extension already asked for and sends the notification itself. It doesn't run extension code for this, because a saved time does the job. Running code there is a separate, later option (below).
+  - Phones and browsers can get these by web push (on iPhone, only once DoggyNote is on the Home Screen). None of this exists yet.
+  - The Mac app quits when its window closes, so it would miss them. It would have to stay running in the menu bar, or use Apple's push service.
+- **One notification per person.** The same person may have DoggyNote open on several devices, so the server decides who has been told.
+
+This joins background running to the reminders step: they need the same saved times and the same notifications.
+
+## Running on the server (proposed, not agreed)
+
+Saved times cover "notify me at 15:00" and running timers. They can't cover an extension that has to make a decision while everyone's app is closed, such as checking several entries before choosing whom to notify. For those, an extension could include a server part, run in Cloudflare's [Dynamic Workers](https://developers.cloudflare.com/dynamic-workers/). This changes the earlier decision that the server never runs extension code, so it needs the maintainer's agreement. Nothing here has been tried yet.
+
+- **An admin approves one exact version.** The server saves that code's fingerprint (SHA-256) and runs nothing else. Any change needs a new approval.
+- **Approval, not signing, for now.** A signature proves who made the code and that it hasn't changed; it doesn't prove it's safe. It becomes useful if extensions are shared between DoggyNote servers.
+- **It gets almost nothing.** No internet (`globalOutbound: null`), no database, storage or secrets, a short CPU limit, and a time limit kept by our own code. It's handed only its own extension's data on that board.
+- **It can only ask.** It returns "notify this person, with this text". DoggyNote checks that the person approved the extension and can still open the board, limits how often, and sends the notification.
+- **Cost:** Dynamic Workers need Cloudflare's [paid Workers plan](https://developers.cloudflare.com/dynamic-workers/pricing/). DoggyNote runs on the free tier today.
+
+Saved times and push come first; they're needed either way.
+
+## Speed
+
+32 cards at 1600×1000, headless, on one Mac. Milliseconds per frame while panning / zooming, 95th percentile:
+
+| Live frames | WebKit | Chromium | Chromium memory |
+|---|---|---|---|
+| 0 (notes) | 18 / 18 | 16.8 / 16.7 | 460 MB |
+| 4 | 18 / 18 | 16.7 / 16.7 | 550 MB |
+| 8 | 18 / 18 | 16.7 / 16.7 | 641 MB |
+| 16 | 17 / 19 | 16.7 / 16.7 | 696 MB |
+| 32 | 18 / 22 | 16.7 / 16.7 | 740 MB |
+
+The Mac app (release build, real 1400×900 window, the same 32 cards) held 60 frames a second at every level:
+
+| Live frames | Pan / zoom | Slowest frame |
+|---|---|---|
+| 2 | 17 / 17 | 18 |
+| 8 | 17 / 18 | 18 |
+| 16 | 18 / 18 | 19 |
+| 32 | 18 / 18 | 21 |
+
+Memory there, for all the app's processes together (window in the background): 137 MB with 1 live frame, 141 MB with 8, 148 MB with 16, 160 MB with 32.
+
+These pages are small and idle; a busy extension costs more. Memory is the limit before frame time. The cap is 8 for now.
+
+## Not checked yet
+
+- A physical iPhone. The iOS 27.3 simulator (Safari, real touch and on-screen keyboard) was used for tapping, typing and keyboard theft.
+- Android, beyond Playwright's Pixel profile.
+- Keyboard theft in the Mac app's own window.
+- DNS lookups as a way out. The test couldn't see lookups even from the app's own page, so it showed nothing either way.
