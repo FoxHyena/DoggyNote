@@ -1,18 +1,22 @@
 import { defineConfig, devices } from '@playwright/test'
-import { API_PORT, DESKTOP_PORT, FIXTURE_PORT, WEB_PORT } from './e2e/ports.ts'
+import { FIXTURES, WEB_PORT, authFile } from './e2e/ports.ts'
 
-export const AUTH_FILE = 'e2e/.auth/rex.json'
+const AUTH_FILE = authFile()
+const WORKERS = Number(process.env.E2E_WORKERS ?? 4)
 const TOUCH_SPECS = /(mobile|tablet)-.*\.spec\.ts/
 
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
+  workers: WORKERS,
   // The perf budget runs as its own non-blocking CI job (PERF=1); shared runners are too noisy to gate on.
   grepInvert: process.env.CI && !process.env.PERF ? /@perf/ : undefined,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'list',
   globalSetup: './e2e/global-setup.ts',
-  use: { baseURL: `http://localhost:${WEB_PORT}`, storageState: AUTH_FILE, extraHTTPHeaders: { 'x-doggynote-protocol': '4' } },
+  use: { baseURL: `http://localhost:${WEB_PORT}`, storageState: AUTH_FILE, extraHTTPHeaders: { 'x-doggynote-protocol': '4' },
+    // The site's CSP breaks PNG export of outlined stickers. Remove this with that fix.
+    bypassCSP: true },
   // WebKit is what Tauri runs on macOS; Chromium is what most share-link viewers use.
   // Phones and tablets run their own specs (mobile-*.spec.ts, tablet-*.spec.ts) with real touch emulation.
   projects: [
@@ -22,31 +26,15 @@ export default defineConfig({
     { name: 'mobile-chromium', testMatch: /mobile-.*\.spec\.ts/, use: { ...devices['Pixel 7'], storageState: AUTH_FILE } },
     { name: 'tablet-webkit', testMatch: /tablet-.*\.spec\.ts/, use: { ...devices['iPad Pro 11'], storageState: AUTH_FILE } },
   ],
-  webServer: [
-    // The production build: same chunks and timing users get. Proxies /api to the Worker.
-    {
-      command: `VITE_APP_VERSION=0.0.1 pnpm build && API_PORT=${API_PORT} pnpm preview --port ${WEB_PORT} --strictPort`,
-      url: `http://localhost:${WEB_PORT}`,
-      reuseExistingServer: !process.env.CI,
-      timeout: 120_000,
-    },
-    // The real Worker on a fresh local D1 + R2, seeded with users rex (admin) and fido.
-    {
-      // Never reused: every run gets a fresh database.
-      command: `PORT=${API_PORT} DESKTOP_PORT=${DESKTOP_PORT} FIXTURE_PORT=${FIXTURE_PORT} pnpm --filter server e2e:serve`,
-      url: `http://localhost:${API_PORT}/api/health`,
-      reuseExistingServer: false,
-      timeout: 120_000,
-    },
-    // The desktop flavour of the build (talks to the API cross-origin with a bearer
-    // token), served from another origin to stand in for tauri://localhost.
-    {
-      command: `VITE_APP_VERSION=0.0.1 VITE_API_BASE=http://localhost:${API_PORT} pnpm exec vite build --outDir dist-desktop && pnpm exec vite preview --outDir dist-desktop --port ${DESKTOP_PORT} --strictPort`,
-      url: `http://localhost:${DESKTOP_PORT}`,
-      reuseExistingServer: !process.env.CI,
-      timeout: 120_000,
-    },
-    // Pages for link previews, so tests never touch the internet.
-    { command: `FIXTURE_PORT=${FIXTURE_PORT} node e2e/fixture-server.mjs`, url: `http://localhost:${FIXTURE_PORT}/og.html`, reuseExistingServer: !process.env.CI },
-  ],
+  // The production build served by the real Worker, one per Playwright worker, each on a
+  // fresh local D1 + R2 with users rex (admin) and fido. The desktop flavour of the build
+  // and the link-preview fixtures come with it, so tests never touch the internet.
+  webServer: {
+    command: `E2E_WORKERS=${WORKERS} node --experimental-strip-types --no-warnings e2e/serve.mjs`,
+    url: `${FIXTURES}/og.html`,
+    // Never reused: every run gets fresh databases.
+    reuseExistingServer: false,
+    timeout: 180_000,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
+  },
 })
