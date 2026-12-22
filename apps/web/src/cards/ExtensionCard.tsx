@@ -15,6 +15,9 @@ import './extension.css'
 // while the person is using it (double-click; Escape or a click outside ends it).
 
 const MAX_DATA = 32 * 1024
+/** A field that saves on change does so as focus leaves it, just after a press on the board ended the edit. */
+const LAST_SAVE_MS = 500
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 
 export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolean; readOnly: boolean }) {
   const id = props.card.id
@@ -43,26 +46,39 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
     let frame!: HTMLIFrameElement
     let port: MessagePort | undefined
     const send = (message: object) => port?.postMessage(message)
+    const stored = () => JSON.stringify(content().data ?? {})
+    let before = '', changed = false, leftAt = -Infinity
 
     function receive(message: unknown) {
       if (!message || typeof message !== 'object') return
       const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown }
       if (m.type === 'probe') { frame.dataset.probe = JSON.stringify(m.results); return }
-      if (!active()) return
+      const lastSave = !active() && m.type === 'set' && performance.now() - leftAt < LAST_SAVE_MS
+      if (!active() && !lastSave) return
       if (m.type === 'exit') {
         endEdit()
         document.querySelector<HTMLElement>('.viewport')?.focus({ preventScroll: true })
-      } else if (m.type === 'set' && m.data && typeof m.data === 'object' && !Array.isArray(m.data) && JSON.stringify(m.data).length <= MAX_DATA) {
-        const next = { ...content(), data: m.data as Record<string, unknown>, ...(typeof m.summary === 'string' && { summary: m.summary.slice(0, 200) }) }
-        doc.transient(id, { content: next } as unknown as Partial<Card>)
+      } else if (m.type === 'set' && m.data && typeof m.data === 'object' && !Array.isArray(m.data)) {
+        // Keep exactly what was measured: a message can also carry Maps and buffers, which JSON leaves out.
+        const json = JSON.stringify(m.data)
+        if (json.length > MAX_DATA) return
+        const next = { ...content(), data: JSON.parse(json) as Record<string, unknown>, ...(typeof m.summary === 'string' && { summary: m.summary.slice(0, 200) }) }
+        const patch = { content: next } as unknown as Partial<Card>
+        if (!lastSave) return doc.transient(id, patch)
+        // The edit is already over: join its undo step, or make one if it had changed nothing.
+        if (changed) doc.amend(id, patch)
+        else doc.update({ [id]: patch })
+        changed = true
       } else if (m.type === 'field') {
         // For caretRect in Canvas.tsx. Kept inside the card, so a page can't pan the board somewhere else.
-        const inside = (n: number) => Math.max(0, Math.min(height(), n))
+        const inside = (n: number) => clamp(n, 0, height())
         if (Number.isFinite(m.top) && Number.isFinite(m.bottom)) { frame.dataset.field = `${inside(m.top as number)} ${inside(m.bottom as number)}`; revealEditCaret() }
         else delete frame.dataset.field
       } else if (m.type === 'zoom' && [m.dy, m.x, m.y].every(Number.isFinite)) {
+        // Limited, or huge values would overflow the zoom to NaN and lose the board.
         const box = frame.getBoundingClientRect(), z = camera().zoom
-        frame.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: m.dy as number, clientX: box.left + (m.x as number) * z, clientY: box.top + (m.y as number) * z }))
+        const x = clamp((m.x as number) * z, 0, box.width), y = clamp((m.y as number) * z, 0, box.height)
+        frame.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: clamp(m.dy as number, -500, 500), clientX: box.left + x, clientY: box.top + y }))
       }
     }
 
@@ -80,8 +96,10 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
     onCleanup(() => { window.removeEventListener('message', hello); port?.close() })
 
     createEffect(on(theme, (t) => send({ theme: surfaces[t] }), { defer: true }))
-    createEffect(on(() => JSON.stringify(content().data ?? {}), (data) => send({ data: JSON.parse(data) }), { defer: true }))
-    createEffect(on(active, (now) => {
+    createEffect(on(stored, (data) => send({ data: JSON.parse(data) }), { defer: true }))
+    createEffect(on(active, (now, was) => {
+      if (now) { before = stored(); changed = false; leftAt = -Infinity }
+      else if (was) { changed = stored() !== before; leftAt = performance.now() }
       send({ active: now })
       if (now) queueMicrotask(() => frame.focus({ preventScroll: true }))
       // Leaving: hand focus back ourselves, so only a page that takes it again is caught below.

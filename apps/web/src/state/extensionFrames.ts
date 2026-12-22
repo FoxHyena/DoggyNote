@@ -24,8 +24,14 @@ export function claimFrame() {
   const leaveQueue = () => { const at = waiting.indexOf(claim); if (at >= 0) waiting.splice(at, 1) }
   return {
     granted,
-    /** The card being used never waits. */
-    now() { if (!granted()) { leaveQueue(); start() } },
+    /** The card being used never waits: if every slot is taken, an idle card gives up its own. */
+    now() {
+      if (granted()) return
+      leaveQueue()
+      const idle = live.size >= LIMIT ? live.values().next().value : undefined
+      if (idle) { live.delete(idle); idle.set(false); waiting.push(idle) }
+      start()
+    },
     release() {
       leaveQueue(); live.delete(claim); set(false)
       while (waiting.length && live.size < LIMIT) { const next = waiting.shift()!; live.add(next); next.set(true) }

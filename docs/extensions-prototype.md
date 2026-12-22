@@ -7,10 +7,10 @@ Nothing here reaches users. The test pages are served, and the `extension` card 
 ## How it works
 
 - `ExtensionCard.tsx` loads the page in `<iframe sandbox="allow-scripts">`, so it has an origin of its own: no cookies, storage or access to the app.
-- The page talks to its card over a `MessagePort`. It gets the theme and its own data. It can write (32 KB at most) only while the person is using the card.
+- The page talks to its card over a `MessagePort`. It gets the theme and its own data. It can write (32 KB at most) only while the person is using the card, and for half a second after, so a field that saves on change isn't lost.
 - Double-click or double-tap to use it; Escape or a press on the board to leave. One session of use is one undo step.
 - While one is in use, the others don't run (see 5 below).
-- A cap on live frames (`claimFrame`). Cards over the cap show their text summary. The one being used always runs.
+- A cap on live frames (`claimFrame`). Cards over the cap show their text summary. The one being used always runs, and takes an idle card's place if the cap is reached.
 
 ## What we learned
 

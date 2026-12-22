@@ -2,7 +2,7 @@ import { createSocket } from 'node:dgram'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
-import { MOD, camera, freshBoard, waitForSync } from './helpers.ts'
+import { MOD, camera, clickEmpty, freshBoard, waitForSync } from './helpers.ts'
 import { API_PORT } from './ports.ts'
 import { seedCards } from './touch.ts'
 
@@ -187,4 +187,68 @@ test('only so many frames run at once; the rest show their summary', async ({ pa
   await expect(page.getByTestId('extension-frame')).toHaveCount(1)
   await expect(page.getByTestId('extension-frame')).not.toHaveAttribute('inert', '')
   await expect(page.getByTestId('extension-summary')).toHaveCount(3)
+  // It takes an idle card's place, so the limit still holds afterwards.
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('extension-frame')).toHaveCount(2)
+  await expect(page.getByTestId('extension-summary')).toHaveCount(2)
+})
+
+declare const dn: { data: Record<string, unknown>; send: (message: object) => void }
+const inside = (page: Page) => page.frames().find((f) => f.url().includes('/extension-frames/counter'))!
+
+for (const how of ['Escape', 'a press on the board'] as const) {
+  test(`a field that saves on change keeps its text when you leave with ${how}`, async ({ page }) => {
+    await seed(page, { extension: 'counter', data: { name: 'Rex' } })
+    await ready(page)
+    await inside(page).evaluate(() => {
+      const field = document.getElementById('name') as HTMLInputElement
+      field.oninput = null
+      field.onchange = () => dn.send({ type: 'set', data: { ...dn.data, name: field.value } })
+    })
+    const name = frame(page).getByLabel('Name')
+    await card(page).dblclick()
+    await name.fill('Biscuit')
+    if (how === 'Escape') await name.press('Escape')
+    else await clickEmpty(page)
+    await expect(page.getByTestId('extension-frame')).toHaveAttribute('inert', '')
+    await expect(name).toHaveValue('Biscuit')
+    // Too late now: the page is idle again.
+    await page.waitForTimeout(700)
+    await inside(page).evaluate(() => dn.send({ type: 'set', data: { name: 'late' } }))
+    await waitForSync(page)
+    await page.reload()
+    await ready(page)
+    await expect(name).toHaveValue('Biscuit')
+    // A session of use is one undo step, even when its only change came last.
+    await card(page).dblclick()
+    await name.fill('Milo')
+    await name.press('Escape')
+    await expect(name).toHaveValue('Milo')
+    await page.keyboard.press(`${MOD}+z`)
+    await expect(name).toHaveValue('Biscuit')
+  })
+}
+
+test('odd messages from a page in use are limited: zoom and size', async ({ page }) => {
+  await seed(page, { extension: 'counter', summary: 'start' })
+  await ready(page)
+  await card(page).dblclick()
+  await expect(page.getByTestId('extension-frame')).not.toHaveAttribute('inert', '')
+  // What was measured is what's kept: a Map's contents don't count as JSON, so they aren't stored either.
+  await inside(page).evaluate(() => {
+    dn.send({ type: 'set', data: { text: 'x'.repeat(40_000) }, summary: 'too big' })
+    dn.send({ type: 'set', data: { count: 5, extra: new Map([['x', 'x'.repeat(40_000)]]) }, summary: 'fits' })
+  })
+  await expect(page.getByTestId('extension-frame')).toHaveAttribute('title', 'fits')
+  await expect.poll(() => inside(page).evaluate(() => JSON.stringify(dn.data) + (dn.data.extra instanceof Map))).toBe('{"count":5,"extra":{}}false')
+  await inside(page).evaluate(() => { for (const dy of [-1e9, 1e9]) dn.send({ type: 'zoom', dy, x: 1e300, y: -1e300 }) })
+  await page.waitForTimeout(300)
+  await page.keyboard.press('Escape')
+  const box = (await page.getByTestId('canvas').boundingBox())!, was = (await camera(page)).zoom
+  await page.mouse.move(box.x + 300, box.y + 200)
+  await page.keyboard.down('Control')
+  await page.mouse.wheel(0, 40)
+  await page.keyboard.up('Control')
+  await expect.poll(async () => (await camera(page)).zoom).toBeLessThan(was)
+  await expect(card(page)).toBeVisible()
 })

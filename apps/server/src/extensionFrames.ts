@@ -29,7 +29,8 @@ addEventListener('message', (e) => {
   port.onmessage = (e) => take(e.data)
   take(e.data)
 })
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); dn.send({ type: 'exit' }) } })
+// Leave the field first, so a page that saves on change still can.
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); document.activeElement?.blur(); dn.send({ type: 'exit' }) } })
 // A pinch in the frame would zoom the whole browser page: hand it to the board.
 addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); dn.send({ type: 'zoom', dy: e.deltaY, x: e.clientX, y: e.clientY }) } }, { passive: false })
 // The board can't see a caret in here. Say where the field is, so it can keep it above a phone's keyboard.
