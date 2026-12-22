@@ -207,7 +207,8 @@ const livePreview = ViewPlugin.fromClass(
       ;({ decorations: this.decorations, atomic: this.atomic } = buildDecorations(view))
     }
     update(u: ViewUpdate) {
-      if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged) ({ decorations: this.decorations, atomic: this.atomic } = buildDecorations(u.view))
+      // The last check is for a slow device, where the note is read in the background after it opens.
+      if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) ({ decorations: this.decorations, atomic: this.atomic } = buildDecorations(u.view))
     }
   },
   {

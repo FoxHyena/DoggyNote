@@ -626,6 +626,15 @@ export function pendingOutbox(): { id: Id; patch: Partial<Obj> }[] {
   return [...outbox].map(([id, patch]) => ({ id, patch: { ...patch } }))
 }
 
+/** The server takes `noteRestore` only together with the un-purge and the note's text.
+ * A creation undone and redone while a push is in flight can lose either one to the
+ * acknowledgment. What's left would be refused forever, holding up every later edit. */
+function completeRestore(id: Id, patch: Record<string, unknown>) {
+  if (!('noteRestore' in patch)) return
+  if (patch.purged !== false) delete patch.noteRestore
+  else if (!patch.noteUpdate) patch.noteUpdate = noteState(noteDoc(id))
+}
+
 /**
  * Drop acknowledged fields. A field that changed again while the push was in
  * flight stays queued; fields that didn't are removed, so a later push never
@@ -639,6 +648,7 @@ export function ackOutbox(sent: { id: Id; patch: Partial<Obj> }[]) {
     for (const [k, v] of Object.entries(cur)) {
       if (!(k in s.patch) || JSON.stringify(v ?? null) !== JSON.stringify((s.patch as Record<string, unknown>)[k] ?? null)) rest[k] = v
     }
+    completeRestore(s.id, rest)
     if (Object.keys(rest).length) outbox.set(s.id, rest as Partial<Obj>)
     else { outbox.delete(s.id); outboxDeletes.set(s.id, ++journalRevision) }
     dirtyOutbox.add(s.id)
@@ -703,9 +713,15 @@ export function receiveRemote(rows: Obj[]) {
         continue
       }
       const pending = outbox.get(row.id)
-      const merged = pending ? { ...row, ...pending } : row
+      const merged = (pending ? { ...row, ...pending } : row) as Obj
+      // Keep the values that didn't change. A new copy of a card's content is drawn again from scratch, and a click
+      // or a tap that lands meanwhile is lost.
+      const shown = unwrap(state.objs[row.id]) as Record<string, unknown> | undefined
+      if (shown) for (const [k, v] of Object.entries(merged)) {
+        if (v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(shown[k])) (merged as Record<string, unknown>)[k] = shown[k]
+      }
       // Replace rather than merge: the server row is complete.
-      setState('objs', row.id, merged as Obj)
+      setState('objs', row.id, merged)
       for (const k of Object.keys(state.objs[row.id])) {
         if (!(k in merged)) setState('objs', row.id, k as never, undefined as never)
       }
@@ -769,6 +785,7 @@ export async function load(opts: { persist: boolean; readOnly: boolean }) {
       delete (p as Partial<Card>).content
       await idb.put('outbox', id, Object.keys(p).length ? p : undefined)
     }
+    if (o) completeRestore(id, p as Record<string, unknown>) // frees queues saved before this was fixed
     if (Object.keys(p).length) outbox.set(id, p)
     if (p.kind === 'board') localBoardCreations.add(id)
   }
