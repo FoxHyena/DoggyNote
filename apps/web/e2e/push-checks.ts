@@ -11,7 +11,8 @@ export async function pushService() {
     const chunks: Buffer[] = []
     req.on('data', (c) => chunks.push(c)).on('end', () => { received.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201).end() })
   })
-  await new Promise<void>((done) => server.listen(0, 'localhost', done))
+  // On every address: `localhost` can mean IPv4 here and IPv6 to the Worker.
+  await new Promise<void>((done) => server.listen(0, done))
   const origin = `http://localhost:${(server.address() as AddressInfo).port}`
   return {
     received,
