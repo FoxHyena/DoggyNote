@@ -37,12 +37,10 @@ await Promise.all([
 // Bundled once for all of them: the static files it serves have to exist first.
 await run('pnpm', ['exec', 'wrangler', 'deploy', '--dry-run', '--outdir', `${persist}/seed/bundle`], { cwd: server })
 
-// Tests run under the site's own headers, with two differences. Its CSP stops outlined stickers being drawn in a
-// PNG export, a bug these tests found. Delete this once public/_headers allows blob: in connect-src.
+// Tests run under the site's own headers, but extensions have an address of their own here (e2e-serve.mjs).
 const headers = join(web, 'dist/_headers'), rules = readFileSync(headers, 'utf8')
-if (!/connect-src 'self'( blob:)?;/.test(rules)) throw new Error('public/_headers changed its connect-src: update or delete this allowance')
-// Extensions have an address of their own here too (e2e-serve.mjs).
-writeFileSync(headers, rules.replace("connect-src 'self';", "connect-src 'self' blob:;").replace("frame-src 'self' https", "frame-src 'self' http://127.0.0.1:*/api/x/ https"))
+if (!rules.includes("frame-src 'self' https")) throw new Error('public/_headers changed its frame-src: update this allowance')
+writeFileSync(headers, rules.replace("frame-src 'self' https", "frame-src 'self' http://127.0.0.1:*/api/x/ https"))
 
 for (const slot of slots) {
   const dir = `${persist}/${slot}`, { app, desktop } = portsFor(slot)
