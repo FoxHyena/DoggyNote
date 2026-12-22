@@ -8,6 +8,7 @@ const conf = JSON.parse(raw)
 const connect: string[] = conf.app.security.csp['connect-src'].split(/\s+/)
 
 describe('desktop CSP', () => {
+  it('lets the app read pictures it drew itself, for PNG exports', () => expect(connect).toContain('blob:'))
   it('allows a WebSocket wherever it allows the API', () => {
     for (const source of connect.filter((s) => /^https?:/.test(s) && !s.includes('ipc.localhost'))) {
       expect(connect).toContain(source.replace(/^http/, 'ws'))
