@@ -17,7 +17,7 @@ test('profile photo: crop, retry, persist, replace and remove', async ({ page })
   await page.setViewportSize({ width: 800, height: 650 })
   await expect(crop).toHaveAttribute('data-x', String(moved))
   const expectedPixels = await page.evaluate(async ({ data, x, y, zoom }) => {
-    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob())
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }))
     const output = new OffscreenCanvas(512, 512), ctx = output.getContext('2d')!, side = 600 / zoom
     ctx.imageSmoothingQuality = 'high'; ctx.drawImage(image, x - side / 2, y - side / 2, side, side, 0, 0, 512, 512); image.close()
     // Compare decoded PNGs on both sides: Linux WebKit can round interpolated

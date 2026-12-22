@@ -3,6 +3,8 @@
 // checkouts can run their suites side by side without reusing each other's servers.
 const OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0)
 /** Each Playwright worker has a Worker and database of its own, so tests never share data at the same time. */
+/** How many. Set E2E_WORKERS rather than passing --workers, so the servers match (global-setup.ts checks). */
+export const WORKERS = Number(process.env.E2E_WORKERS ?? 4)
 const SLOT = Number(process.env.TEST_PARALLEL_INDEX ?? 0)
 export const portsFor = (slot: number) => ({ app: 5175 + OFFSET + slot * 10, desktop: 4174 + OFFSET + slot * 10 })
 /** The Worker, which also serves the web build, as in production. */

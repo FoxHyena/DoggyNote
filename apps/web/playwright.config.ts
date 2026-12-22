@@ -1,8 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
-import { FIXTURES, WEB_PORT, authFile } from './e2e/ports.ts'
+import { FIXTURES, WEB_PORT, WORKERS, authFile } from './e2e/ports.ts'
 
 const AUTH_FILE = authFile()
-const WORKERS = Number(process.env.E2E_WORKERS ?? 4)
 const TOUCH_SPECS = /(mobile|tablet)-.*\.spec\.ts/
 
 export default defineConfig({
@@ -14,9 +13,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'list',
   globalSetup: './e2e/global-setup.ts',
-  use: { baseURL: `http://localhost:${WEB_PORT}`, storageState: AUTH_FILE, extraHTTPHeaders: { 'x-doggynote-protocol': '4' },
-    // The site's CSP breaks PNG export of outlined stickers. Remove this with that fix.
-    bypassCSP: true },
+  use: { baseURL: `http://localhost:${WEB_PORT}`, storageState: AUTH_FILE, extraHTTPHeaders: { 'x-doggynote-protocol': '4' } },
   // WebKit is what Tauri runs on macOS; Chromium is what most share-link viewers use.
   // Phones and tablets run their own specs (mobile-*.spec.ts, tablet-*.spec.ts) with real touch emulation.
   projects: [
@@ -30,7 +27,7 @@ export default defineConfig({
   // fresh local D1 + R2 with users rex (admin) and fido. The desktop flavour of the build
   // and the link-preview fixtures come with it, so tests never touch the internet.
   webServer: {
-    command: `E2E_WORKERS=${WORKERS} node --experimental-strip-types --no-warnings e2e/serve.mjs`,
+    command: 'node --experimental-strip-types --no-warnings e2e/serve.mjs',
     url: `${FIXTURES}/og.html`,
     // Never reused: every run gets fresh databases.
     reuseExistingServer: false,

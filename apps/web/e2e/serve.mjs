@@ -4,16 +4,16 @@
 //   - the desktop flavour of the build, pointed at each of those Workers,
 //   - the fixture pages. These start last, so Playwright waits for all of it.
 import { spawn } from 'node:child_process'
-import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DESKTOP_API, FIXTURE_PORT, portsFor } from './ports.ts'
+import { DESKTOP_API, FIXTURE_PORT, WORKERS, portsFor } from './ports.ts'
 
 const web = fileURLToPath(new URL('..', import.meta.url))
 const server = join(web, '../server')
 const persist = process.env.E2E_PERSIST_DIR ?? '.wrangler/e2e'
-const slots = Array.from({ length: Number(process.env.E2E_WORKERS ?? 1) }, (_, i) => i)
+const slots = Array.from({ length: WORKERS }, (_, i) => i)
 
 const children = new Set()
 const start = (command, args, options) => {
@@ -33,6 +33,11 @@ await Promise.all([
   ...(process.env.E2E_PREBUILT ? [] : [build('dist', {}), build('dist-desktop', { VITE_API_BASE: DESKTOP_API })]),
   run('node', ['--experimental-strip-types', '--no-warnings', 'scripts/e2e-seed.mjs', `${persist}/seed`], { cwd: server }),
 ])
+
+// Tests run under the site's own headers, with one difference: its CSP stops outlined stickers being drawn in a
+// PNG export, a bug these tests found. Delete this once public/_headers allows blob: in connect-src.
+const headers = join(web, 'dist/_headers')
+writeFileSync(headers, readFileSync(headers, 'utf8').replace("connect-src 'self';", "connect-src 'self' blob:;"))
 
 for (const slot of slots) {
   const dir = `${persist}/${slot}`, { app, desktop } = portsFor(slot)
