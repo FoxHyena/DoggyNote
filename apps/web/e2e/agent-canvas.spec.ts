@@ -148,7 +148,13 @@ test('completed answers branch at a chosen point and save as editable notes with
   await expect(linked.getByTestId('chat-conversation')).toBeVisible()
   await expect(linked.getByTestId('chat-conversation')).toContainText('Book the park')
   await linked.bringToFront()
-  await expect(linked.locator(`[data-message-id="${begin.operationId}"]`)).toBeFocused()
+  const linkedTurn = linked.locator(`[data-message-id="${begin.operationId}"]`)
+  await expect(linkedTurn).toBeFocused()
+  // An open conversation is fetched again every few seconds. That must not take away focus or selected text.
+  await linkedTurn.getByText('Book the park').selectText()
+  for (let i = 0; i < 2; i++) await linked.waitForResponse((r) => r.url().endsWith(`/api/chats/${chatId}`))
+  await expect(linkedTurn).toBeFocused()
+  expect(await linked.evaluate(() => String(getSelection()))).toContain('Book the park')
   await linked.close()
   await page.locator(`[data-card-id="${chatId}"]`).getByRole('button', { name: 'Open conversation' }).click()
   await dialog.getByRole('button', { name: 'Branch here' }).click()
@@ -312,4 +318,54 @@ test('a shared viewer can read saved history, cannot send, and loses transcript 
     await expect(viewer.getByTestId('chat-conversation')).toHaveCount(0)
     await expect(viewer.locator('[data-type="chat"]')).toHaveCount(0)
   } finally { await context.close() }
+})
+
+test('a click on an answer counts while the conversation refreshes', async ({ page }) => {
+  await freshBoard(page, 'Refreshing conversation')
+  await page.getByTestId('tool-chat').click()
+  const chatId = await page.locator('[data-type="chat"]').getAttribute('data-card-id')
+  await waitForSync(page)
+  const { version } = await (await page.request.get(`/api/chats/${chatId}/context`)).json()
+  const begin = { operationId: crypto.randomUUID(), deviceId: 'refresh-fixture', runKey: 'a'.repeat(40), expectedRevision: 0, provider: 'claude', contextVersion: version, prompt: 'Make one task' }
+  expect((await page.request.post(`/api/chats/${chatId}/turns`, { data: begin })).status()).toBe(201)
+  expect((await page.request.post(`/api/chats/${chatId}/turns/${begin.operationId}/finish`, { data: { deviceId: begin.deviceId, runKey: begin.runKey, status: 'completed', answer: '- Book the park' } })).ok()).toBe(true)
+  const dialog = page.getByTestId('chat-conversation'), tasks = dialog.getByRole('button', { name: 'Propose to-do list' })
+  await page.goto(`${page.url()}?chat=${chatId}`)
+  await expect(tasks).toBeVisible()
+
+  // Reopened, it shows the copy on this device until the server's arrives. Here that comes between press and release.
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => { answer = resolve })
+  await page.route(`**/api/chats/${chatId}`, async (route) => { await held; await route.continue() })
+  await page.reload()
+  await tasks.hover()
+  await page.mouse.down()
+  const fresh = page.waitForResponse((r) => r.url().endsWith(`/api/chats/${chatId}`))
+  answer()
+  await (await fresh).finished()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await page.mouse.up()
+  await expect(page.getByRole('button', { name: 'Review on board' })).toBeVisible()
+})
+
+test('a conversation title keeps what was typed when a sync arrives before it is saved', async ({ page }) => {
+  await freshBoard(page, 'Renaming during a sync')
+  await page.getByTestId('tool-chat').click()
+  const card = page.locator('[data-type="chat"]'), chat = page.getByTestId('chat-conversation')
+  const id = (await card.getAttribute('data-card-id'))!
+  if (!await chat.isVisible()) await card.getByRole('button', { name: 'Open conversation' }).click()
+  await waitForSync(page)
+  await chat.getByRole('button', { name: 'Rename conversation' }).click()
+  const title = chat.getByRole('textbox', { name: 'Conversation title' })
+  await expect(title).toBeFocused()
+  await title.fill('Kickoff planning')
+  // Someone else moves the card.
+  const left = await card.evaluate((el) => el.style.left)
+  const { objects } = await pullAllObjects(page.request)
+  const x = objects.find((o: { id: string }) => o.id === id).x
+  expect((await postSync(page.request, { data: { changes: [{ id, patch: { x: x + 40 } }] } })).ok()).toBe(true)
+  await expect.poll(() => card.evaluate((el) => el.style.left)).not.toBe(left)
+  await expect(title).toHaveValue('Kickoff planning')
+  await page.keyboard.press('Enter')
+  await expect(chat.getByRole('heading', { name: 'Kickoff planning', exact: true })).toBeVisible()
 })

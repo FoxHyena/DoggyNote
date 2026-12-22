@@ -4,7 +4,7 @@
 //   - the desktop flavour of the build, pointed at each of those Workers,
 //   - the fixture pages. These start last, so Playwright waits for all of it.
 import { spawn } from 'node:child_process'
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -36,12 +36,6 @@ await Promise.all([
 
 // Bundled once for all of them: the static files it serves have to exist first.
 await run('pnpm', ['exec', 'wrangler', 'deploy', '--dry-run', '--outdir', `${persist}/seed/bundle`], { cwd: server })
-
-// Tests run under the site's own headers, with one difference: its CSP stops outlined stickers being drawn in a
-// PNG export, a bug these tests found. Delete this once public/_headers allows blob: in connect-src.
-const headers = join(web, 'dist/_headers'), rules = readFileSync(headers, 'utf8')
-if (!/connect-src 'self'( blob:)?;/.test(rules)) throw new Error('public/_headers changed its connect-src: update or delete this allowance')
-writeFileSync(headers, rules.replace("connect-src 'self';", "connect-src 'self' blob:;"))
 
 for (const slot of slots) {
   const dir = `${persist}/${slot}`, { app, desktop } = portsFor(slot)

@@ -44,6 +44,18 @@ Test a rule once, at the cheapest level that can catch it breaking. Use the brow
 - **Passed only on a retry:** the test or the app has a race. Reproduce it with `--repeat-each=20`.
 - **Tests are slower:** a job's tests went over the budget in `ci.yml`. Open the job's summary for its slowest tests. Fix the slow one, or raise the budget in the PR that needs it and say why. GitHub's machines differ by about 30%, so check that the warning repeats.
 
+## Before and after
+
+Measured on GitHub Actions in December 2026. "After" is five full runs of one commit: `main` with the bug fixes in #120, #127, #128, #129 and #132.
+
+| | Before | After |
+| --- | --- | --- |
+| Wait for a PR's checks (median) | 13.3 min | 5.4 min (5.2 to 5.7) |
+| Browser-test machine time per run | 76 to 78 min | 36.7 to 38.6 min |
+| Retries | 1 to 3 in most runs, and 1 run in 4 failed | none in 5 runs |
+
+Up to 22 seconds of each wait was queueing. It is much longer when several PRs run at once, because GitHub runs about 20 of our jobs at a time.
+
 ## What is covered
 
 Specs are in `apps/web/e2e`, server tests in `apps/server/src`. Phone and tablet versions have the same name with `mobile-` or `tablet-` in front.
