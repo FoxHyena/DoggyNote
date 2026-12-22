@@ -3,3 +3,4 @@
 /* Until the card is in use, every press, drag, wheel and pinch belongs to the board. */
 .ext-cover { position: absolute; inset: 0; }
 .ext-summary { margin: 0; padding: 12px; color: var(--dn-text-muted); overflow-wrap: anywhere; }
+.ext-picture { position: absolute; inset: 0; background: var(--dn-panel); }
