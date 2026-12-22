@@ -2,6 +2,7 @@
 // PORT picks the port (default 8787; the e2e suite uses its own). DESKTOP_PORT is the
 // origin the desktop-flavour test build is served from. FIXTURE_PORT is the fake TMDB
 // (web/e2e/fixture-server.mjs). E2E_SEEDED=1 serves E2E_PERSIST_DIR as it is.
+// By hand: build the web app first, and start this again after changing the Worker.
 //
 // This runs the same runtime as `wrangler dev`, without the proxy that sits in front of it there. That proxy
 // drops a request that reuses one of its connections just as that reaches 5 idle seconds, which failed tests.
