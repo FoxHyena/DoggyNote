@@ -343,3 +343,16 @@ test('a published quote keeps readable text and a visible rule on every card tin
     }
   } finally { await viewer.close() }
 })
+
+test('a note opened on a slow device still shows its task boxes', async ({ page }) => {
+  await seedCards(page, [{ type: 'note', x: 0, y: 0, w: 260, content: { md: 'Kit\n\n- [ ] Ball\n- [ ] Rope' } }])
+  // The editor reads a note in short slices. A fast clock makes its first slice run out before it starts.
+  await page.evaluate(() => {
+    const now = Date.now
+    let extra = 0
+    Date.now = () => now() + (extra += 200)
+  })
+  await cardByText(page, 'Kit').dblclick({ position: { x: 30, y: 16 } })
+  await expect(page.getByTestId('note-editor')).toBeVisible()
+  await expect(page.locator('.cm-md-task')).toHaveCount(2)
+})
