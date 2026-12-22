@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { freshBoard } from './helpers.ts'
+import { freshBoard, shareLoaded } from './helpers.ts'
 import { note, seedCards, tapOn } from './touch.ts'
 
 // A phone sheet with a text field rides on the on-screen keyboard: the field you
@@ -48,6 +48,7 @@ test('the label menu sits on the keyboard: the field and Create stay in view', a
 
 test('the share sheet sits on the keyboard: the username field and Invite stay in view', async ({ page }) => {
   await page.getByTestId('share').tap()
+  await shareLoaded(page)
   const form = page.getByTestId('share-member-form')
   const field = form.locator('input').first()
   await field.tap()

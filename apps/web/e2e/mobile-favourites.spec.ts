@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { waitForSync } from './helpers.ts'
 import { boards, person } from './people.ts'
+import { size } from './motion-helpers.ts'
 
 test('the Your spaces sheet stars the current board and lists it under Favourites', async ({ page, browser }) => {
   const me = await person(page, browser, 'phonestar')
@@ -20,7 +21,7 @@ test('the Your spaces sheet stars the current board and lists it under Favourite
     // On touch the star is always showing, with a full-size target.
     const star = row.getByTestId('favourite-board')
     await expect(star).toBeVisible()
-    expect((await star.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect((await size(star)).height).toBeGreaterThanOrEqual(44)
     await star.tap()
     await expect(row).toHaveCount(0)
     await expect(add).toHaveText('Add to Favourites')

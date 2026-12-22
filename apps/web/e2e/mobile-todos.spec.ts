@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { freshBoard } from './helpers.ts'
 import { fakeKeyboard, seedCards, tap, tapOn } from './touch.ts'
+import { size } from './motion-helpers.ts'
 
 // Phones: ticking chores with a thumb. Rows settle a beat after the last tap, so
 // quick taps down a list never land on a row that just moved.
@@ -58,16 +59,17 @@ test('quick taps down a list tick the rows under the finger, then they settle', 
 
 test('a tap just after the rows swap is ignored, so it cannot hit the row that slid under the finger', async ({ page }) => {
   const dishes = (await list(page).getByRole('checkbox', { name: 'Dishes' }).boundingBox())!
+  // The list ignores taps for a moment by the clock. Hold the clock still, so a busy machine can't use that moment up.
+  const swap = Date.now()
+  await page.clock.setFixedTime(swap)
   await tapGutter(page, 'Vacuum')
-  await expect.poll(() => texts(page), { intervals: [20] }).toEqual(['Dishes', 'Laundry', 'Bins', 'Vacuum'])
-  // Tap promptly after observing the swap: polling and CDP already consume
-  // part of the guard window, especially during the full suite.
-  await page.waitForTimeout(100)
+  await expect.poll(() => texts(page)).toEqual(['Dishes', 'Laundry', 'Bins', 'Vacuum'])
+  await page.clock.setFixedTime(swap + 500)
   await tap(page, { x: dishes.x + dishes.width / 2 + 10, y: dishes.y + dishes.height / 2 + 4 })
   await expect(list(page).getByRole('checkbox', { name: 'Laundry' })).not.toBeChecked()
   await expect(list(page).getByRole('checkbox', { name: 'Vacuum' })).toBeChecked()
   // Once settled, taps count again.
-  await page.waitForTimeout(500)
+  await page.clock.setFixedTime(swap + 700)
   await tapGutter(page, 'Dishes')
   await expect(list(page).getByRole('checkbox', { name: 'Dishes' })).toBeChecked()
 })
@@ -91,7 +93,7 @@ test('the board sheet folds done tasks away in every list', async ({ page }) => 
   await page.getByTestId('board-more').tap()
   const row = page.getByTestId('board-hide-done')
   await expect(row).toBeVisible()
-  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect((await size(row)).height).toBeGreaterThanOrEqual(44)
   // tap() waits for the sheet to finish sliding up; a tap at measured coordinates can miss the row.
   await row.tap()
   await expect(page.getByTestId('board-actions-menu')).toHaveCount(0)

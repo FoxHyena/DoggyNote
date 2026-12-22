@@ -20,8 +20,8 @@ test.afterEach(async () => {
 async function createShare(page: Page, includeChildren = true): Promise<string> {
   await page.getByTestId('share').click()
   const panel = page.getByTestId('share-panel')
-  if (!includeChildren) await panel.getByTestId('include-children').uncheck()
   await shareLoaded(page)
+  if (!includeChildren) await panel.getByTestId('include-children').uncheck()
   await panel.getByTestId('create-share').click()
   const url = await panel.getByTestId('share-url').first().inputValue()
   expect(url).toMatch(/\/s\/[A-Za-z0-9_-]{20,}$/)
