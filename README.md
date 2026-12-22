@@ -94,6 +94,7 @@ pnpm dev                          # web app on http://localhost:5173
 pnpm --filter desktop dev         # the Mac app against the dev server
 
 pnpm test                         # unit tests
+pnpm test:changed                 # only the tests your changes need (docs/testing.md)
 pnpm test:e2e                     # Playwright end-to-end tests, WebKit + Chromium
 ```
 
