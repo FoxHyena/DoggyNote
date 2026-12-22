@@ -108,7 +108,7 @@ Don't put saved values or messages into `innerHTML`: use `textContent`. Someone 
 
 - **It doesn't build:** the preview and the terminal say which file and line. The last version that worked keeps running.
 - **It fails as it runs:** the card shows the first error to you, as its owner, and to admins. In the preview, both people see it, with the file and line. So does anything refused, such as a network request or a save that was too big.
-- **To dig deeper:** open the browser's dev tools. In the preview they show your own files, unless a big library leaves no room.
+- **To dig deeper:** open the browser's dev tools. In the preview they show your own files, unless a big library leaves no room. Then errors may not name your file and line either.
 - **The port is taken:** add `--port 5210`.
 
 How the sandbox works, and why: [extensions-prototype.md](extensions-prototype.md).

@@ -36,16 +36,21 @@ export async function build(folder, { dev = false } = {}) {
   // Without symlinks, as esbuild names files, so errors say index.js and not a long way round to it.
   folder = await realpath(folder)
   const main = resolve(folder, String(about.main ?? 'index.js'))
-  const result = await bundle({
+  const make = (readable) => bundle({
     entryPoints: [main], absWorkingDir: folder, bundle: true, write: false, outfile: resolve(folder, 'extension.js'),
     format: 'iife', target: 'es2022', charset: 'utf8', jsx: 'automatic', loader: FILES, plugins: [styles],
-    minify: !dev, sourcemap: dev && 'external', define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
+    minify: !readable, sourcemap: readable && 'external', define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
   }).catch((e) => { throw new Error(e.errors?.map(({ text, location: at }) => (at ? `${at.file}:${at.line}: ${text}` : text)).join('\n') || e.message) })
-  let code = result.outputFiles.find((f) => f.path.endsWith('.js')).text
+  const codeOf = (result) => result.outputFiles.find((f) => f.path.endsWith('.js')).text
+  let result = await make(dev), code = codeOf(result)
+  // Readable code can be several times the size. If that's too big, preview exactly what would be published.
+  if (dev && Buffer.byteLength(code) > MAX) { result = await make(false); code = codeOf(result) }
   if (Buffer.byteLength(code) > MAX) throw new Error(`The code is ${(Buffer.byteLength(code) / MAX).toFixed(1)} MB with everything it imports. It can be 1 MB at most.`)
   const map = result.outputFiles.find((f) => f.path.endsWith('.map'))
-  if (map) code = whereFrom(code, new SourceMap(JSON.parse(map.text))) + code
-  // Lets the browser's dev tools show your own files, when there's room.
+  // What the line numbers mean, when there's room.
+  const lines = map ? whereFrom(code, new SourceMap(JSON.parse(map.text))) : ''
+  if (Buffer.byteLength(lines + code) <= MAX) code = lines + code
+  // Lets the browser's dev tools show your own files, when there's room for that too.
   const note = map && `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(map.contents).toString('base64')}`
   if (note && Buffer.byteLength(code + note) <= MAX) code += note
   return { id: about.id, name: about.name ?? basename(folder), height: about.height, code }

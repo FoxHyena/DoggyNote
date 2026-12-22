@@ -50,3 +50,21 @@ test('dn.d.ts describes everything in dn', async () => {
   // Used by the page around the extension, not by the extension.
   expect(described.sort()).toEqual(real.filter((name) => !['send', 'clock'].includes(name)).sort())
 })
+
+test('the preview takes anything that can be published', async () => {
+  // Under 1 MB once made small, and over it while still readable.
+  const code = Array.from({ length: 6000 }, (_, i) => `globalThis.f${i} = function aLongAndHelpfulName(firstArgument, secondArgument) {\n  const intermediateResult = firstArgument + secondArgument\n  return intermediateResult * ${i}\n}`).join('\n')
+  await files({ 'extension.json': '{ "id": "jar" }', 'index.js': `${code}\n// end`.replace(/ {2}/g, '      ') + '\nconst note = "' + 'y'.repeat(100_000) + '"\nconsole.log(note)' })
+  expect((await build(folder)).code.length).toBeLessThan(1024 * 1024)
+  const preview = await build(folder, { dev: true })
+  expect(Buffer.byteLength(preview.code)).toBeLessThanOrEqual(1024 * 1024)
+})
+
+test('the preview leaves out line numbers when they’re what makes it too big', async () => {
+  // Readable code just under 1 MB, in short lines that each need a note.
+  const lines = Array.from({ length: 20_000 }, (_, i) => `globalThis.value${i} = ${i} + 1`).join('\n')
+  await files({ 'extension.json': '{ "id": "jar" }', 'index.js': lines })
+  const preview = await build(folder, { dev: true })
+  expect(Buffer.byteLength(preview.code)).toBeLessThanOrEqual(1024 * 1024)
+  expect(preview.code).toContain('globalThis.value19999 = 19999 + 1')
+})

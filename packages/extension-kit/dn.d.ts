@@ -18,7 +18,7 @@ declare const dn: {
    */
   on: () => void
   /**
-   * Save values. `null` removes one. Each name is saved on its own, so two people changing different names
+   * Save values. `null` or `undefined` removes one. Each name is saved on its own, so two people changing different names
    * both keep their change. For the same name the last one wins, so put things that belong together in one value.
    *
    * At most 64 values and 32 KB on a card. Names: letters, digits and _, 40 at most.
