@@ -49,6 +49,8 @@ export type LivePresence = {
 export type RoomEvent =
   | { type: 'members'; members: LivePresence[] }
   | { type: 'changed' }
+  /** Passed between people using an extension, never saved. `from` is the sender's live session. */
+  | { type: 'ext'; id: string; from: string; messages: unknown[] }
   | { type: 'ping'; id: string; userId: string; username: string; displayName?: string | null; personColor?: PersonColor | null; point: LivePoint }
 
 const finite = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e8

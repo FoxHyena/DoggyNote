@@ -81,9 +81,10 @@ export function beginEdit(id: Id, opts: { isNew?: boolean } = {}) {
   // A table's cells are fields of their own: every action is its own undo step, so it takes the
   // same empty snapshot, and it is never busy, so other people's cell edits keep arriving.
   const type = doc.getCard(id)?.type as string | undefined
-  const perField = type === 'note' || type === 'table'
+  // An extension's values are fields too, and it keeps its own undo step (ExtensionCard.tsx).
+  const perField = type === 'note' || type === 'table' || type === 'extension'
   editSnapshot = { [id]: perField ? {} : doc.snapshot(id, type === 'sketch' ? ['sketchTitle', 'sketchPaper'] : ['content']) }
-  if (type !== 'table') doc.markBusy([id])
+  if (type !== 'table' && type !== 'extension') doc.markBusy([id])
   // A board card's title lives on the board object.
   const card = doc.getCard(id)
   if (card?.type === 'board') {
