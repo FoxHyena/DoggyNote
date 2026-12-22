@@ -156,6 +156,7 @@ users.post('/me/password', async (c) => {
     c.env.DB.prepare('UPDATE agent_credentials SET revoked_at = ?1 WHERE user_id = ?2').bind(Date.now(), user.id),
     c.env.DB.prepare('UPDATE clipper_credentials SET revoked_at = ?1 WHERE user_id = ?2').bind(Date.now(), user.id),
     c.env.DB.prepare('DELETE FROM clipper_codes WHERE user_id = ?1').bind(user.id),
+    c.env.DB.prepare('DELETE FROM extension_keys WHERE user_id = ?1').bind(user.id),
   ])
   return c.json({ ok: true })
 })

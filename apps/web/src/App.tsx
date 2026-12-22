@@ -4,11 +4,12 @@ import { openChatFromLocation, startChatRuntime } from './state/chats.ts'
 import { StickerTray } from './ui/StickerTray.tsx'
 import { Collaborators } from './ui/Collaboration.tsx'
 import { StickerControls } from './ui/StickerControls.tsx'
-import { Match, Show, Switch, createSignal, onCleanup, onMount } from 'solid-js'
+import { Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { COPY } from '@doggynote/theme'
 import * as doc from './state/doc.ts'
 import { createTheme } from './theme.ts'
 import { Canvas } from './canvas/Canvas.tsx'
+import { startPublished } from './state/extensionFrames.ts'
 import { SmartCardPicker } from './ui/SmartCardPicker.tsx'
 import { Toolbar } from './ui/Toolbar.tsx'
 import { TopBar } from './ui/TopBar.tsx'
@@ -122,6 +123,8 @@ function EditorApp() {
     setPhase('ready')
     startUpdateChecks()
   }
+
+  createEffect(() => { if (phase() === 'ready') onCleanup(startPublished()) })
 
   onMount(async () => {
     const s = await checkSession()

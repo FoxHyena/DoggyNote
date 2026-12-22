@@ -1,80 +1,11 @@
 import { Hono } from 'hono'
 import type { AppEnv } from './env.ts'
+import { FRAME_CSP, page } from './extensionPage.ts'
 
 // PROTOTYPE (docs/extensions-prototype.md): hard-coded pages for testing how an
 // extension runs inside a card. Served only where DEV_DIAG=1, never in production.
 
 export const extensionFrames = new Hono<AppEnv>()
-
-/**
- * The page is untrusted. `sandbox` without allow-same-origin gives it an origin of its
- * own even when opened directly, so it has no cookies or storage; default-src 'none'
- * leaves it nothing to call.
- */
-export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'; webrtc 'block'; require-trusted-types-for 'script'; trusted-types 'none'"
-
-/**
- * What a starter kit would provide.
- *  - dn.set({ name: value }, summary): save values. Each is kept and shared on its own, so save together
- *    (as one value) whatever must change together. null removes one.
- *  - dn.broadcast(message): tell everyone else with this card open, now. Never saved. dn.onMessage gets theirs.
- *  - dn.now(): the time, the same for everyone.
- * It also does the handshake, theme colours, Escape, pinch, and where the focused field is.
- */
-const BRIDGE = `
-// Sent before the card has answered: kept until it does.
-const early = []
-const dn = {
-  data: {}, active: false, clock: 0, on: () => {}, onMessage: () => {}, send: (m) => { early.push(m) },
-  now: () => Date.now() + dn.clock,
-  set(values, summary) {
-    for (const [k, v] of Object.entries(values)) { if (v == null) delete dn.data[k]; else dn.data[k] = v }
-    dn.on()
-    dn.send({ type: 'set', data: values, summary })
-  },
-  broadcast: (data) => dn.send({ type: 'live', data }),
-}
-addEventListener('message', (e) => {
-  if (e.source !== parent || e.data?.dn !== 'init' || !e.ports[0]) return
-  const port = e.ports[0]
-  dn.send = (m) => port.postMessage(m)
-  for (const m of early.splice(0)) dn.send(m)
-  const take = (m) => {
-    if ('live' in m) return dn.onMessage(m.live, m.from)
-    if ('clock' in m) dn.clock = m.clock
-    if (m.theme) for (const [k, v] of Object.entries(m.theme)) document.documentElement.style.setProperty('--' + k, v)
-    if ('data' in m) dn.data = m.data
-    if ('active' in m) dn.active = m.active
-    dn.on()
-  }
-  port.onmessage = (e) => take(e.data)
-  take(e.data)
-})
-// Leave the field first, so a page that saves on change still can.
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); document.activeElement?.blur(); dn.send({ type: 'exit' }) } })
-// A pinch in the frame would zoom the whole browser page: hand it to the board.
-addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); dn.send({ type: 'zoom', dy: e.deltaY, x: e.clientX, y: e.clientY }) } }, { passive: false })
-// The board can't see a caret in here. Say where the field is, so it can keep it above a phone's keyboard.
-const field = () => {
-  const el = document.activeElement, r = el?.matches('input, textarea, select, [contenteditable]') && el.getBoundingClientRect()
-  dn.send({ type: 'field', top: r ? r.top : null, bottom: r ? r.bottom : null })
-}
-addEventListener('focusin', field)
-addEventListener('focusout', field)
-addEventListener('input', field)
-parent.postMessage({ dn: 'ready' }, '*')
-`
-/**
- * CSP can't stop WebRTC in every browser, and it can carry data out. Remove it before the
- * page's own code runs. A child frame brings a fresh copy, so this alone is not enough (see the doc).
- */
-const GUARD = `(() => {
-  for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'WebTransport']) { try { delete window[k] } catch {} Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }) }
-})()`
-
-const page = (body: string, script: string) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<style>html,body{margin:0;height:100%}body{box-sizing:border-box;padding:12px;font:14px system-ui;color:var(--text);background:var(--panel)}button,input{font:inherit}pre{font-size:11px;white-space:pre-wrap;margin:0}</style><script>${GUARD}</script></head>
-<body>${body}<script>${script}${BRIDGE}</script></body></html>`
 
 const PAGES: Record<string, string> = {
   counter: page('<p>Good dogs: <b id="n">0</b></p><button id="add">Add one</button> <input id="name" aria-label="Name" size="10">', `

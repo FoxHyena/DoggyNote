@@ -5,12 +5,12 @@ import * as doc from '../state/doc.ts'
 import { API_BASE } from '../state/api.ts'
 import { camera, editingId, endEdit } from '../state/ui.ts'
 import { touch } from '../state/device.ts'
-import { claimFrame, clockOffset, isExtensionCard, isStopped, onRoomMessages, saves, stopExtension, tellRoom, type ExtensionContent } from '../state/extensionFrames.ts'
+import { claimFrame, clockOffset, extensionPage, isExtensionCard, isStopped, onRoomMessages, saves, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
 import { theme } from '../theme.ts'
 import { revealEditCaret } from '../canvas/Canvas.tsx'
 import './extension.css'
 
-// PROTOTYPE (docs/extensions-prototype.md). The frame is untrusted: it gets this card's
+// docs/extensions-prototype.md. The frame is untrusted: it gets this card's
 // data and the theme, over a port only this card holds, and can change the card only
 // while the person is using it (double-click; Escape or a click outside ends it).
 // Everyone else with the board open sees each change live, whether or not they're using it too.
@@ -33,13 +33,16 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
   const active = () => props.editing && !props.readOnly
   // The app can't see focus move from one frame to another, so no other page runs while one is in use.
   const paused = createMemo(() => editingId() !== id && isExtensionCard(doc.getCard(editingId())))
-  const src = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(name())}${typeof content().query === 'string' ? `?${content().query}` : ''}`
+  const testPage = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(name())}${typeof content().query === 'string' ? `?${content().query}` : ''}`
+  // A new version waits until this person has finished with the one they're using.
+  const src = createMemo<string | null | undefined>((was) => { const now = extensionPage(name(), testPage()); return active() && was && now ? was : now })
+  onCleanup(watchPublished())
   const slot = claimFrame()
   onCleanup(slot.release)
   createEffect(() => { if (halted()) slot.release(); else if (active()) slot.now() })
 
   return <div class="ext-card" data-testid="extension-card" style={{ height: `${height()}px` }}>
-    <Show when={slot.granted() && !props.lod && !halted() && !paused()} fallback={<p class="ext-summary" data-testid="extension-summary">{summary()}</p>}>
+    <Show when={slot.granted() && !props.lod && !halted() && !paused() && src()} fallback={<div class="ext-summary" data-testid="extension-summary">{summary()}<Show when={src() === null}><small>This extension isn’t running. An admin can turn it on.</small></Show></div>}>
       <Frame />
       {/* WebKit sends touches into a frame even when it's inert with pointer-events: none. */}
       <Show when={!active()}><div class="ext-cover" /></Show>
@@ -155,6 +158,6 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
     onCleanup(() => window.removeEventListener('blur', guard))
 
     // `inert` also stops the page inside from taking keyboard focus while you type elsewhere.
-    return <iframe ref={frame} src={src()} title={summary()} sandbox="allow-scripts" allow="" referrerpolicy="no-referrer" inert={!active()} data-testid="extension-frame" />
+    return <iframe ref={frame} src={src()!} title={summary()} sandbox="allow-scripts" allow="" referrerpolicy="no-referrer" inert={!active()} data-testid="extension-frame" />
   }
 }

@@ -9,6 +9,8 @@ export type Env = {
   ASSETS?: Fetcher
   ALLOWED_ORIGINS?: string
   DEV_DIAG?: string
+  /** Where published extensions run (extensionHost.ts), without a trailing slash. Unset: extensions are off. */
+  EXTENSIONS_URL?: string
   /** HMAC key for image URL tokens (wrangler secret put ASSET_TOKEN_SECRET). */
   ASSET_TOKEN_SECRET?: string
   /** Set by CI on deploy (wrangler deploy --var APP_VERSION:x.y.z). */

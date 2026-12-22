@@ -27,6 +27,8 @@ echo "✓ R2 bucket doggynote-assets"
 
 $W d1 migrations apply doggynote --remote
 pnpm --filter web build
+# The extensions' own Worker, once they're turned on (docs/publishing-extensions.md).
+if grep -q '^EXTENSIONS_URL' wrangler.toml; then $W deploy -c wrangler.extensions.toml; fi
 $W deploy
 
 # Image/file URL tokens for the desktop app are signed with this. Generated once;

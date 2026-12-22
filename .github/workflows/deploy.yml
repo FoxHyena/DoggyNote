@@ -39,6 +39,14 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec wrangler d1 migrations apply doggynote --remote
+      # Only once extensions are turned on (docs/publishing-extensions.md). Before the main Worker,
+      # so a page is never pointed at an address that can't serve it yet.
+      - name: Deploy the extensions' own Worker
+        working-directory: apps/server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: if grep -q '^EXTENSIONS_URL' wrangler.toml; then pnpm exec wrangler deploy -c wrangler.extensions.toml; fi
       - name: Deploy
         working-directory: apps/server
         env:

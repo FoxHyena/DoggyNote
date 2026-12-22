@@ -1,11 +1,12 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
-import { conventionContent, conventionId, isAlive, smartSources, type ConventionEdition } from '@doggynote/core'
+import { conventionContent, conventionId, isAlive, smartSources, type CardType, type ConventionEdition } from '@doggynote/core'
 import { currentColumnSlot, createCard, type Placement } from '../state/actions.ts'
 import * as doc from '../state/doc.ts'
 import { columnCollapsed, hiddenByColumn } from '../state/columns.ts'
 import { isPositionLocked } from '../state/position.ts'
 import { showToast } from '../state/toast.ts'
 import { boardId } from '../state/ui.ts'
+import { loadPublished, runnable, type PublishedExtension } from '../state/extensionFrames.ts'
 import { searchConventions } from '../state/conventions.ts'
 import { installModalKeys } from './agentDialog.ts'
 import { Icon } from './icons.tsx'
@@ -37,6 +38,7 @@ function Picker(props: { place: Placement }) {
   }
   onMount(() => {
     closeButton.focus({ preventScroll: true })
+    loadPublished().catch(() => {}) // Whatever was there before still works.
     onCleanup(installModalKeys(panel, cancel, closeButton))
   })
   createEffect(() => {
@@ -55,7 +57,7 @@ function Picker(props: { place: Placement }) {
     }, q ? 200 : 0)
     onCleanup(() => { clearTimeout(timer); abort.abort() })
   })
-  function commitCard(type: 'movie' | 'link', editionId?: string, event?: ConventionEdition) {
+  function commitCard(type: 'movie' | 'link' | 'extension', editionId?: string, event?: ConventionEdition, extension?: PublishedExtension) {
     const place = props.place
     const inColumn = 'columnId' in place
     const containerId = inColumn ? place.columnId : place.areaId
@@ -71,15 +73,19 @@ function Picker(props: { place: Placement }) {
     const destination = inColumn ? currentColumnSlot(place) : place
     setTarget(null)
     if (type === 'movie') createCard('movie', destination)
+    else if (extension) createCard('extension' as CardType, destination, { content: { extension: extension.id, summary: extension.name, height: extension.height }, edit: false, extra: { w: 320, h: extension.height } })
     else if (editionId) createCard('link', destination, { content: conventionContent(editionId, event, checkedAt()), edit: false })
   }
   return <div class="dialog-backdrop" onPointerDown={e => { if (e.target === e.currentTarget) cancel() }}><section ref={panel} class="dialog smart-picker" role="dialog" aria-modal="true" aria-labelledby="smart-card-title" onKeyDown={e => e.stopPropagation()}>
     <div class="dialog-head"><h2 id="smart-card-title">{conventions() ? 'Conventions' : 'Smart card'}</h2><button ref={closeButton} class="icon-btn" aria-label="Close" onClick={cancel}><Icon name="close" /></button></div>
     <div class="smart-picker-body"><Show when={conventions()} fallback={
+      <>
       <For each={smartSources}>{source => <button class="menu-item" onClick={() => {
         if (source.id === 'movie') commitCard('movie')
         else { setConventions(true); input.focus() }
       }}><Icon name={source.id === 'movie' ? 'film' : 'typeDate'} size={18} />{source.name}</button>}</For>
+      <For each={runnable()}>{e => <button class="menu-item" data-testid={`add-extension-${e.id}`} onClick={() => commitCard('extension', undefined, undefined, e)}><Icon name="cards" size={18} />{e.name}</button>}</For>
+      </>
     }>
       <form onSubmit={e => { e.preventDefault(); if (id()) commitCard('link', id()!) }}>
         <label for="con-edition">{enabled() ? 'Search or paste an edition link' : 'Paste a cons.fyi edition link'}</label>

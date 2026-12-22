@@ -1,12 +1,50 @@
 import { createSignal, type Accessor } from 'solid-js'
 import { EXTENSION_FRAME, type RoomEvent } from '@doggynote/core'
+import { api } from './api.ts'
 
-// PROTOTYPE (docs/extensions-prototype.md): cards that run a sandboxed page.
-// Off unless switched on for this browser or built in, so a synced card does nothing elsewhere.
+// Cards that run a sandboxed page (docs/extensions-prototype.md). On where the server has
+// extensions turned on. The built-in test pages need a switch in this browser as well.
 
 const read = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
-export const extensionsOn = import.meta.env.VITE_PROTO_EXTENSIONS === '1' || read('doggynote.proto.extensions') === '1'
-export const isExtensionCard = (c: { type: string } | null | undefined) => extensionsOn && c?.type === 'extension'
+const testPages = import.meta.env.VITE_PROTO_EXTENSIONS === '1' || read('doggynote.proto.extensions') === '1'
+export const isExtensionCard = (c: { type: string } | null | undefined) => (testPages || !!published()?.enabled) && c?.type === 'extension'
+
+/** `state` and what follows come only with extensions this person looks after: their own, or any for an admin. */
+export type PublishedExtension = {
+  id: string; name: string; height: number; url: string | null
+  state?: 'waiting' | 'on' | 'off'; mine?: boolean; owner?: string | null; version?: number
+  versions?: { version: number; size: number; createdAt: number }[]
+}
+type Published = { enabled: boolean; extensions: PublishedExtension[]; key: { createdAt: number; expiresAt: number; lastUsedAt: number | null } | null }
+
+const [published, setPublished] = createSignal<Published>()
+export { published }
+let loading: Promise<void> | undefined
+export const loadPublished = () => loading ??= api<Published>('/api/extensions').then((list) => { setPublished(list) }).finally(() => { loading = undefined })
+export const runnable = () => published()?.extensions.filter((e) => e.url) ?? []
+
+/** Where an extension's page is. Undefined until known, null if it isn't running. */
+export function extensionPage(id: string, testPage: string): string | null | undefined {
+  const list = published()
+  return list && (list.extensions.find((e) => e.id === id)?.url ?? (testPages ? testPage : null))
+}
+
+const REFRESH_MS = 60_000
+let watching = 0, timer: ReturnType<typeof setInterval> | undefined
+const refresh = () => { if (document.visibilityState === 'visible') loadPublished().catch(() => {}) }
+/** Once signed in: load the list, and again on coming back to the app or online. */
+export function startPublished() {
+  refresh()
+  document.addEventListener('visibilitychange', refresh)
+  window.addEventListener('online', refresh)
+  document.addEventListener('focusin', noteFocus)
+  return () => { document.removeEventListener('visibilitychange', refresh); window.removeEventListener('online', refresh); document.removeEventListener('focusin', noteFocus); setPublished(undefined) }
+}
+/** While a board shows an extension, pick up new versions and switches. */
+export function watchPublished() {
+  if (!watching++) timer = setInterval(refresh, REFRESH_MS)
+  return () => { if (!--watching) clearInterval(timer) }
+}
 
 /** `summary` is what to show until the extension saves one of its own. */
 export type ExtensionContent = { extension: string; query?: string; summary?: string; height?: number }
@@ -46,7 +84,7 @@ export function claimFrame() {
 const [stopped, setStopped] = createSignal<ReadonlySet<string>>(new Set())
 export const isStopped = (extension: string) => stopped().has(extension)
 let lastFocus: HTMLElement | null = null
-if (extensionsOn) document.addEventListener('focusin', (e) => { if (!(e.target instanceof HTMLIFrameElement)) lastFocus = e.target as HTMLElement })
+const noteFocus = (e: FocusEvent) => { if (!(e.target instanceof HTMLIFrameElement)) lastFocus = e.target as HTMLElement }
 
 /** Stop it everywhere, then give the keyboard back to the field that had it. */
 export function stopExtension(extension: string) {
