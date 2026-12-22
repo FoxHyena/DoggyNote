@@ -1,5 +1,6 @@
 import { pullAllObjects } from './helpers.ts'
 import { waitForSync } from './helpers.ts'
+import { request } from 'node:http'
 import { readFile, truncate, writeFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { at, cardByText, freshBoard } from './helpers.ts'
@@ -131,9 +132,14 @@ test('files over 50 MB are refused, with the reason', async ({ page }, info) => 
   await page.getByTestId('upload-input').setInputFiles(big)
   await expect(page.getByTestId('toast')).toContainText('Files can be up to 50 MB')
   await expect(cardByText(page, name)).toHaveCount(0)
-  // The server enforces it too.
-  const res = await page.request.put(`/api/files/${crypto.randomUUID()}?name=x`, { data: Buffer.alloc(50 * 1024 * 1024 + 1), headers: { 'content-type': 'application/octet-stream' } })
-  expect(res.status()).toBe(413)
+  // The server enforces it too, from the size alone. It answers and hangs up before the file is sent, so read the
+  // answer as soon as it comes.
+  const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join('; ')
+  const status = await new Promise((resolve, reject) => {
+    const req = request(new URL(`/api/files/${crypto.randomUUID()}?name=x`, page.url()), { method: 'PUT', headers: { cookie, 'x-doggynote-protocol': '4', 'content-type': 'application/octet-stream', 'content-length': 50 * 1024 * 1024 + 1 } }, (res) => { resolve(res.statusCode); req.destroy() })
+    req.on('error', reject).flushHeaders()
+  })
+  expect(status).toBe(413)
 })
 
 test('share links download files on shared boards only', async ({ page, browser }) => {

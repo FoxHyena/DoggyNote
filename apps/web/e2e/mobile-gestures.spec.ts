@@ -198,6 +198,7 @@ test('a tap on the to-do title selects it, it does not tick the first item', asy
   await expect(box).not.toBeChecked()
   // Nor does a tap on an item's words.
   await page.getByTestId('selection-done').tap()
+  await expect(card).not.toHaveClass(/selected/)
   const text = (await card.locator('.todo-text').first().boundingBox())!
   await tap(page, { x: text.x + text.width - 4, y: text.y + text.height / 2 })
   await expect(card).toHaveClass(/selected/)

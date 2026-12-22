@@ -3,7 +3,7 @@
 ## Commands
 
 ```bash
-pnpm test:changed     # while working: only the tests your changes need, usually 20 to 90 seconds
+pnpm test:changed     # while working: all unit tests, and the browser tests your changes need, usually under 2 minutes
 pnpm test             # all unit and server tests, about 6 seconds
 pnpm test:e2e         # everything, in all five browser setups
 pnpm --filter web exec playwright test todos --project=chromium   # one spec
