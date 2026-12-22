@@ -227,6 +227,7 @@ for (const how of ['Escape', 'a press on the board'] as const) {
     await name.fill('Milo')
     await name.press('Escape')
     await expect(name).toHaveValue('Milo')
+    await expect(page.getByTestId('extension-frame')).toHaveAttribute('inert', '')
     await page.keyboard.press(`${MOD}+z`)
     await expect(name).toHaveValue('Biscuit')
   })
