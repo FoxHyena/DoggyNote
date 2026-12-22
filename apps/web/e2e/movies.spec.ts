@@ -361,7 +361,7 @@ test('a lookup cut off by a reload starts again, for movies and links, instead o
 test('a lookup that cannot reach the server says so and offers a retry', async ({ page }) => {
   const id = crypto.randomUUID()
   await page.route('**/api/movies/resolve*', (route) => route.abort())
-  const saved = await postSync(page.request, { data: { changes: [{ id, patch: { id, kind: 'card', type: 'movie', boardId: boardOf(page), x: 300, y: 200, w: 300, h: 80, z: 1, color: 'none', createdAt: Date.now(), content: { kind: 'movie', tmdbId: 157336, title: 'Interstellar', status: 'pending' } } }] } })
+  const saved = await postSync(page.request, { data: { changes: [{ id, patch: { id, kind: 'card', type: 'movie', boardId: boardOf(page), x: -150, y: -100, w: 300, h: 80, z: 1, color: 'none', createdAt: Date.now(), content: { kind: 'movie', tmdbId: 157336, title: 'Interstellar', status: 'pending' } } }] } })
   expect(saved.ok(), await saved.text()).toBe(true)
   const retry = movie(page, 'Interstellar').getByRole('button', { name: 'Try again' })
   await expect(retry).toBeVisible()
