@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { MOD, freshBoard, waitForSync } from './helpers.ts'
+import { MOD, freshBoard, waitForSync, shareLoaded } from './helpers.ts'
 import { seedCards } from './touch.ts'
 
 // One switch in the board menu folds done tasks away in every to-do list on the board.
@@ -107,6 +107,7 @@ test('people with a view link see the lists folded too, and can open one', async
   await toggle(page, true)
   await waitForSync(page)
   await page.getByTestId('share').click()
+  await shareLoaded(page)
   await page.getByTestId('create-share').click()
   const url = await page.getByTestId('share-url').first().inputValue()
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })

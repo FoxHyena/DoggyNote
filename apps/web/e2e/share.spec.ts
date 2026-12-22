@@ -1,4 +1,4 @@
-import { openParentBoard } from './helpers.ts'
+import { openParentBoard, shareLoaded } from './helpers.ts'
 import { pullAllObjects } from './helpers.ts'
 import { postSync } from './helpers.ts'
 import { waitForSync } from './helpers.ts'
@@ -21,6 +21,7 @@ async function createShare(page: Page, includeChildren = true): Promise<string> 
   await page.getByTestId('share').click()
   const panel = page.getByTestId('share-panel')
   if (!includeChildren) await panel.getByTestId('include-children').uncheck()
+  await shareLoaded(page)
   await panel.getByTestId('create-share').click()
   const url = await panel.getByTestId('share-url').first().inputValue()
   expect(url).toMatch(/\/s\/[A-Za-z0-9_-]{20,}$/)

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOD, addNote, at, camera, canvasBox, clickEmpty, freshBoard } from './helpers.ts'
+import { settled } from './motion-helpers.ts'
 
 test.beforeEach(async ({ page }) => {
   await freshBoard(page)
@@ -30,7 +31,7 @@ async function drag(page: Page, card: Locator, dx: number, dy: number, opts: { a
   await opts.during?.()
   await page.mouse.up()
   if (opts.alt) await page.keyboard.up('Alt')
-  await page.waitForTimeout(120) // let the 70 ms snap glide finish
+  await settled(card) // the 70 ms snap glide
 }
 
 test('dots follow the zoom; the snap toggle is remembered', async ({ page }) => {
@@ -95,7 +96,7 @@ test('resizing snaps the right edge to a grid line', async ({ page }) => {
   await page.mouse.down()
   await page.mouse.move(h.x + 5 + 47, h.y + 5, { steps: 6 })
   await page.mouse.up()
-  await page.waitForTimeout(120)
+  await settled(note)
   const r = await world(page, note)
   expect(onGrid(r.x + r.w), `right edge ${r.x + r.w}`).toBe(true)
 })

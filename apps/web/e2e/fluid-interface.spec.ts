@@ -86,8 +86,12 @@ test('enabling reduced motion lands an already running camera transition', async
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(() => page.evaluate(() => (window as unknown as { afterReduction?: number[] }).afterReduction?.length ?? 0)).toBe(5)
   const values = await page.evaluate(() => (window as unknown as { afterReduction: number[] }).afterReduction)
-  // The observer can run before the application's callback in the same frame.
-  expect(values.slice(1).map((z) => Number(z.toFixed(4)))).toEqual([0.8, 0.8, 0.8, 0.8])
+  // A busy browser can tell this observer a frame before it tells the app, so the camera may hold
+  // where it was. What it must never do is keep gliding: every value is the held one or the target.
+  const seen = values.map((z) => Number(z.toFixed(4)))
+  expect(seen.filter((z) => z !== seen[0] && z !== 0.8)).toEqual([])
+  expect(seen.at(-1)).toBe(0.8)
+  expect(seen, 'once there, it stays there').toEqual([...seen].sort((a, b) => b - a))
 })
 
 test('wheel interruption retains its pan beyond the old camera animation end', async ({ page }) => {

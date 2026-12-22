@@ -60,6 +60,7 @@ for (const theme of ['dark', 'light'] as const) for (const reduced of [false, tr
       expect(result.pulled).toBe('translateY(100px)')
       expect(result.afterOtherPointer).toBe(result.pulled)
       expect(result.connected).toBe(true)
+      await settled(sheet)
       expect(Math.abs((await sheet.boundingBox())!.y - before.y)).toBeLessThanOrEqual(1)
       await page.keyboard.press('Escape')
       await expect(sheet).toHaveCount(0)

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { freshBoard, postSync, setAccountAppearance } from './helpers.ts'
+import { saveCamera } from './touch.ts'
 
 const widths = [1440, 1024, 720, 600, 360]
 const now = Date.now()
@@ -145,7 +146,7 @@ for (const theme of ['Light', 'Dark'] as const) {
     await appearance(page, theme)
     const noteId = crypto.randomUUID()
     expect((await postSync(page.request, { data: { changes: [{ id: noteId, patch: { id: noteId, kind: 'card', type: 'note', boardId: id, x: 20, y: 20, w: 250, h: 100, z: 1, color: 'none', content: { md: '# Shared weekend plans\nMeet by the river and bring **fresh water**.' }, createdAt: now } }] } })).ok()).toBe(true)
-    await page.evaluate(id => localStorage.setItem(`doggynote.cam.${id}`, JSON.stringify({ x: 0, y: -40, zoom: 1 })), id)
+    await saveCamera(page, { x: 0, y: -40, zoom: 1 })
     await page.route('**/api/access', async route => {
       // The app polls access; a poll still in flight when the test ends has nothing to answer.
       try {

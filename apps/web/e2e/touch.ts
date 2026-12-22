@@ -221,15 +221,23 @@ export async function seedCards(page: Page, list: Seed[], origin = { x: 24, y: 2
     const id = c.id ?? crypto.randomUUID()
     return { id, patch: { id, kind: 'card', boardId, x: c.x ?? 0, y: c.y ?? 0, w: c.w ?? 240, h: 80, z: i + 1, color: c.color ?? 'none', type: c.type, content: c.content, columnId: c.columnId ?? null, order: c.order, createdAt: Date.now(), ...c.fields } }
   })
+  // The open board shows new cards at once and starts looking up a pending movie. The reload below would cut
+  // that short, which saves the card as "couldn't fetch". Hold lookups on this page; the reload starts afresh.
+  if (list.some((c) => (c.content as { status?: string })?.status === 'pending')) await page.evaluate(() => {
+    const real = window.fetch
+    window.fetch = (input, init) => (String(input).includes('/api/movies/resolve') ? new Promise(() => {}) : real(input, init))
+  })
   let res = await page.request.post('/api/sync', { data: { changes } })
   for (let i = 0; res.status() === 409 && i < 10; i++) res = await page.request.post('/api/sync', { data: { changes } })
   expect(res.ok(), await res.text()).toBe(true)
   await setCamera(page, { x: -origin.x, y: -origin.y, zoom: 1 })
+  // The first sync after the reload draws the cards again: measuring one before that can find it gone.
+  await waitForSync(page)
   return changes.map((c) => c.id)
 }
 
-/** Reload the board with a given camera. */
-export async function setCamera(page: Page, cam: { x: number; y: number; zoom: number }) {
+/** Save where a board opens, without reloading yet. */
+export async function saveCamera(page: Page, cam: { x: number; y: number; zoom: number }) {
   const boardId = boardOf(page)
   await page.evaluate(({ key, value }) => {
     localStorage.setItem(key, value)
@@ -241,6 +249,11 @@ export async function setCamera(page: Page, cam: { x: number; y: number; zoom: n
       if (k !== key) set.call(this, k, v)
     }
   }, { key: `doggynote.cam.${boardId}`, value: JSON.stringify(cam) })
+}
+
+/** Reload the board with a given camera. */
+export async function setCamera(page: Page, cam: { x: number; y: number; zoom: number }) {
+  await saveCamera(page, cam)
   await page.reload()
   await expect(page.getByTestId('canvas')).toBeVisible()
   await expect.poll(async () => (await camera(page)).zoom, { message: 'camera not restored' }).toBeCloseTo(cam.zoom, 3)
