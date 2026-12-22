@@ -357,3 +357,15 @@ test('a lookup cut off by a reload starts again, for movies and links, instead o
   await expect.poll(() => status(link)).toBe('ok')
   await expect(movie(page, 'Interstellar').getByTestId('movie-sub')).toContainText('2014')
 })
+
+test('a lookup that cannot reach the server says so and offers a retry', async ({ page }) => {
+  const id = crypto.randomUUID()
+  await page.route('**/api/movies/resolve*', (route) => route.abort())
+  const saved = await postSync(page.request, { data: { changes: [{ id, patch: { id, kind: 'card', type: 'movie', boardId: boardOf(page), x: 300, y: 200, w: 300, h: 80, z: 1, color: 'none', createdAt: Date.now(), content: { kind: 'movie', tmdbId: 157336, title: 'Interstellar', status: 'pending' } } }] } })
+  expect(saved.ok(), await saved.text()).toBe(true)
+  const retry = movie(page, 'Interstellar').getByRole('button', { name: 'Try again' })
+  await expect(retry).toBeVisible()
+  await page.unroute('**/api/movies/resolve*')
+  await retry.click()
+  await expect(movie(page, 'Interstellar').getByTestId('movie-sub')).toContainText('2014')
+})

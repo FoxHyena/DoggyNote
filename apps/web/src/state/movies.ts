@@ -38,9 +38,12 @@ export async function resolveMovie(id: Id) {
     if (r.assetId && !cur.content.assetId) next.assetId = r.assetId
     doc.silent({ [id]: { content: next } as Partial<Card> })
   } catch (err) {
+    // A reload cuts a lookup off with the same error as an unreachable server. A page that is closing doesn't outlive
+    // this wait, so its card stays pending and is looked up again next time.
+    if (!(err instanceof ApiError)) await new Promise((resolve) => setTimeout(resolve, 1000))
     const cur = doc.getCard(id) as Card<'movie'> | undefined
-    // No answer (offline, or cut off by a reload): leave it pending, so it retries next time the card mounts.
-    if (cur && err instanceof ApiError && cur.content.status === 'pending') doc.silent({ [id]: { content: { ...cur.content, status: 'error' } } as Partial<Card> })
+    // Offline: leave it pending so it retries next time the card mounts.
+    if (cur && navigator.onLine && cur.content.status === 'pending') doc.silent({ [id]: { content: { ...cur.content, status: 'error' } } as Partial<Card> })
     console.warn('[doggynote] movie lookup failed', err)
   } finally {
     inFlight.delete(id)
