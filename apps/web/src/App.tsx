@@ -41,6 +41,7 @@ import { captureLaunch, takeLaunch } from './state/launch.ts'
 import { addText } from './canvas/paste.ts'
 import { showToast } from './state/toast.ts'
 import { startUpdateChecks } from './state/updates.ts'
+import { startPush } from './state/push.ts'
 import { paletteOpen, setPaletteOpen } from './state/ui.ts'
 import { Icon } from './ui/icons.tsx'
 import { Signup } from './ui/Signup.tsx'
@@ -130,6 +131,8 @@ function EditorApp() {
     setSignedOut(false)
     setPhase('ready')
     startUpdateChecks()
+    // After every sign-in, not only the first: a device's notifications belong to the session just made.
+    void startPush().catch(() => {})
   }
 
   onMount(async () => {
