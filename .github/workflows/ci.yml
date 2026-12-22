@@ -69,6 +69,11 @@ jobs:
           else
             pnpm test:e2e ${{ matrix.projects }} --shard=${{ matrix.shard }} --workers=1
           fi
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: measure-${{ strategy.job-index }}
+          path: apps/web/measure.json
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
