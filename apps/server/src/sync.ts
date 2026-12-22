@@ -404,8 +404,8 @@ export async function deniedChanges(db: D1Database, access: Access, userId: stri
       if (prev && (typeof prev.data.boardId !== 'string' || !editable(prev.data.boardId))) ok = false
       if (o.kind === 'card') {
         if (prev && prev.data.type !== o.type) ok = false
-        // Only where extensions are turned on (extensions.ts).
-        if (!(CARD_TYPES as readonly unknown[]).includes(o.type) && !(extensions && o.type === 'extension')) ok = false
+        // New extension cards need extensions turned on (extensions.ts). Ones already on a board can always be moved and deleted.
+        if (!(CARD_TYPES as readonly unknown[]).includes(o.type) && !((extensions || prev?.data.type === 'extension') && o.type === 'extension')) ok = false
         // A table's rows, columns and cells are fields of the card itself, within the caps.
         if (o.type === 'table' && !o.purged && (!o.content || typeof o.content !== 'object' || Array.isArray(o.content) || ('title' in o.content && typeof (o.content as { title?: unknown }).title !== 'string') || (Object.keys(patch).some((k) => TABLE_FIELD.test(k)) && tableLimitError(o)))) ok = false
         // A sketch's paper colour goes straight into CSS on every device: only canonical #RRGGBB.

@@ -4,3 +4,4 @@
 .ext-cover { position: absolute; inset: 0; }
 .ext-summary { margin: 0; padding: 12px; color: var(--dn-text-muted); overflow-wrap: anywhere; }
 .ext-summary small { display: block; margin-top: 6px; font-size: 12px; }
+.ext-picture { position: absolute; inset: 0; background: var(--dn-panel); }

@@ -1,11 +1,12 @@
 import { Show, createEffect, createMemo, on, onCleanup } from 'solid-js'
-import { EXTENSION_CAPS, extensionData, extensionTooBig, isExtensionField, type Card } from '@doggynote/core'
+import { EXTENSION_CAPS, extensionData, extensionTooBig, isExtensionField, type Card, type Transaction } from '@doggynote/core'
 import { surfaces } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
 import { API_BASE } from '../state/api.ts'
 import { camera, editingId, endEdit } from '../state/ui.ts'
 import { touch } from '../state/device.ts'
 import { claimFrame, clockOffset, extensionPage, isExtensionCard, isStopped, onRoomMessages, saves, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
+import { exporting } from '../state/export.ts'
 import { theme } from '../theme.ts'
 import { revealEditCaret } from '../canvas/Canvas.tsx'
 import './extension.css'
@@ -46,6 +47,8 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       <Frame />
       {/* WebKit sends touches into a frame even when it's inert with pointer-events: none. */}
       <Show when={!active()}><div class="ext-cover" /></Show>
+      {/* A picture of the board can't see inside the frame, so it shows the summary. The page keeps running underneath. */}
+      <Show when={exporting()}><p class="ext-summary ext-picture">{summary()}</p></Show>
     </Show>
   </div>
 
@@ -54,10 +57,15 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
     let port: MessagePort | undefined
     const send = (message: object) => port?.postMessage(message)
     const stored = () => JSON.stringify(extensionData(props.card))
-    // This session of use: each value as it was before, and as we last set it.
-    let before: Fields = {}, mine: Fields = {}, leftAt = -Infinity
+    // This session of use: each value as it was before, as we last set it, and its undo step once it has one.
+    let before: Fields = {}, mine: Fields = {}, step: Transaction | undefined, using = false, leftAt = -Infinity
     // Set here but not saved yet. Shown over what arrives from other people meanwhile.
     let pending: Fields = {}, saveTimer: ReturnType<typeof setTimeout> | undefined
+
+    /** The last dn.set that got here. The page keeps showing newer ones of its own until they do too. */
+    let seen = 0, correction: ReturnType<typeof setTimeout> | undefined
+    const shown = () => JSON.parse(JSON.stringify(extensionData({ ...props.card, ...pending }))) as Fields
+    const show = () => send({ data: shown(), seen })
 
     function save() {
       clearTimeout(saveTimer)
@@ -69,11 +77,10 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       doc.transient(id, patch)
       doc.checkpoint(id, patch)
     }
-    /** One session of use is one undo step. */
+    /** One session of use is one undo step, with what leaving it saved. */
     function finish() {
       save()
-      doc.remember(id, before, mine)
-      before = {}; mine = {}
+      step = doc.remember(id, before, mine, step)
     }
     function set(data: object, text: unknown) {
       const patch: Fields = {}
@@ -83,9 +90,9 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       if (typeof text === 'string') patch.extSummary = text.slice(0, EXTENSION_CAPS.summary)
       const next = { ...props.card, ...pending, ...patch }
       // Refused: show the page what's really there.
-      if (values === undefined || !Object.keys(patch).every(isExtensionField) || extensionTooBig(next, EXTENSION_CAPS)) return send({ data: JSON.parse(stored()) })
-      // The edit is already over: join its undo step, or make one if it had changed nothing.
-      if (!active()) return doc.amend(id, patch as Partial<Card>)
+      if (values === undefined || !Object.keys(patch).every(isExtensionField) || extensionTooBig(next, EXTENSION_CAPS)) return show()
+      // Something else was done since: this is a step of its own.
+      if (step && !doc.isNewestStep(step)) { before = {}; mine = {}; step = undefined }
       for (const k of Object.keys(patch)) {
         const now = (k in pending ? pending[k] : (doc.snapshot(id, [k]) as Fields)[k]) ?? null
         // Someone else changed it since we last did: undo goes back to theirs, not past it.
@@ -93,15 +100,22 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       }
       Object.assign(mine, patch)
       Object.assign(pending, patch)
+      // The edit is already over.
+      if (!active()) return finish()
       saveTimer ??= setTimeout(save, saves.wait(performance.now()))
     }
 
     function receive(message: unknown) {
       if (!message || typeof message !== 'object') return
-      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown }
+      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown; n?: unknown }
       if (m.type === 'probe') { frame.dataset.probe = JSON.stringify(m.results); return }
       const lastSave = !active() && m.type === 'set' && performance.now() - leftAt < LAST_SAVE_MS
-      if (!active() && !lastSave) return
+      if (m.type === 'set' && Number.isFinite(m.n)) seen = m.n as number
+      if (!active() && !lastSave) {
+        // Not saved, so put back what's really there. Not at once, or a page that answers by setting it again would spin.
+        if (m.type === 'set') correction ??= setTimeout(() => { correction = undefined; show() }, 100)
+        return
+      }
       if (m.type === 'exit') {
         endEdit()
         document.querySelector<HTMLElement>('.viewport')?.focus({ preventScroll: true })
@@ -130,21 +144,22 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       const channel = new MessageChannel()
       port = channel.port1
       port.onmessage = (event) => receive(event.data)
-      frame.contentWindow!.postMessage({ dn: 'init', theme: surfaces[theme()], data: JSON.parse(stored()), clock: clockOffset(), active: active() }, '*', [channel.port2])
+      seen = 0
+      frame.contentWindow!.postMessage({ dn: 'init', theme: surfaces[theme()], data: shown(), seen, clock: clockOffset(), active: active() }, '*', [channel.port2])
       frame.dataset.ready = ''
     }
     window.addEventListener('message', hello)
-    onCleanup(() => { window.removeEventListener('message', hello); port?.close(); finish() })
+    onCleanup(() => { window.removeEventListener('message', hello); port?.close(); clearTimeout(correction); if (using) finish() })
     window.addEventListener('pagehide', save)
     onCleanup(() => window.removeEventListener('pagehide', save))
     onCleanup(onRoomMessages(id, (messages, from) => { for (const live of messages) send({ live, from }) }))
 
     createEffect(on(theme, (t) => send({ theme: surfaces[t] }), { defer: true }))
-    createEffect(on(stored, () => send({ data: JSON.parse(JSON.stringify(extensionData({ ...props.card, ...pending }))) }), { defer: true }))
+    createEffect(on(stored, show, { defer: true }))
     createEffect(on(clockOffset, (clock) => send({ clock }), { defer: true }))
     createEffect(on(active, (now, was) => {
-      if (now) leftAt = -Infinity
-      else if (was) { finish(); leftAt = performance.now() }
+      if (now && !was) { using = true; before = {}; mine = {}; step = undefined; leftAt = -Infinity }
+      else if (!now && was) { finish(); using = false; leftAt = performance.now() }
       send({ active: now })
       if (now) queueMicrotask(() => frame.focus({ preventScroll: true }))
       // Leaving: hand focus back ourselves, so only a page that takes it again is caught below.
