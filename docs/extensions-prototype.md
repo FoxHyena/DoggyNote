@@ -2,7 +2,7 @@
 
 Question: can a board run someone else's web page inside a card, quickly and without giving it anything it shouldn't have?
 
-Nothing here reaches users. The test pages are served, and the `extension` card type accepted, only where `DEV_DIAG=1` (never set in production). The app draws the card only with `VITE_PROTO_EXTENSIONS=1` or `localStorage['doggynote.proto.extensions'] = '1'`; otherwise it's the usual unknown-card placeholder.
+Nothing here reaches users until the site sets `EXTENSIONS_URL` (see "Publishing" below). Without it the server refuses the `extension` card type and the app shows the usual unknown-card placeholder. The built-in test pages are served only where `DEV_DIAG=1` (never set in production), and drawn only with `VITE_PROTO_EXTENSIONS=1` or `localStorage['doggynote.proto.extensions'] = '1'`.
 
 ## How it works
 
@@ -64,15 +64,24 @@ The limit of 8 at once stays, and so does stopping one that takes the keyboard w
 
 Going over the limit isn't billed. Live updates and other requests fail until midnight UTC.
 
-## Where extensions are served (decided 2026-12-21, not built)
+## Publishing, and where extensions are served
 
-Rule 11 in `CLAUDE.md` says uploaded files never run as pages. The maintainer agreed to one exception, for extensions an admin has approved:
+How to publish: [publishing-extensions.md](publishing-extensions.md). It's off until a site sets `EXTENSIONS_URL`.
 
-- They're served from a separate address of their own, never one that serves the app or its API (`notepad.dog`, `www.` or the old `workers.dev` address). A page that escapes its frame then still has no one's session or boards.
-- The frame stays sandboxed, without `allow-same-origin`, and keeps the CSP and Trusted Types rules above.
+Rule 11 in `CLAUDE.md` says uploaded files never run as pages. The one exception is an extension an admin has approved, under these rules:
+
+- **A separate address.** A second, small Worker (`apps/server/src/extensionHost.ts`) serves the pages, never the address that has the app or its API. Its code only reads published files, and it has no database, secrets or sessions. A page that escapes its frame still finds no one's session or boards there.
+- **Our page, their script.** An extension is one script file. The page around it is ours, so an extension can't bring markup that gets past Trusted Types (see 2 above). The frame stays sandboxed, without `allow-same-origin`.
+- **Approved once.** Later versions go live by themselves, so the friend building one isn't held up. That means trusting its owner, not each version. There are no permissions to ask for yet; when there are, a version that wants a new one should wait for an admin.
+- **Off means off.** The Worker checks a marker file for every page it serves, so turning an extension off stops it without waiting for the app to notice.
+- **Addresses don't get reused.** Each version's address is the hash of its code, so a cached copy is never the wrong version.
 - Every other uploaded file is still only a download.
 
-The prototype's test pages come from the app's own address, which is fine only because they're hard-coded and off in production. The address itself isn't chosen. The app's `frame-src` (the site's `_headers` and `tauri.conf.json`) will need to allow it.
+Its address ends in `oreothehyena.workers.dev`, like the app's old one. Browsers treat those two as the same *site* but different *origins*. Session cookies belong to one host only, the sandbox gives the page no origin of its own, and its rules block every request, so it still can't use a session there.
+
+**Free plan:** opening a card is one request, plus one the first time for each version's code. An open board that shows an extension asks for the list once a minute while it's in front: about 500 requests for an eight-hour day, out of 100,000.
+
+Not covered: view-only share links show the placeholder, not the extension.
 
 ## Running in the background (decided, not built)
 

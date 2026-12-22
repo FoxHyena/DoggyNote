@@ -4,7 +4,7 @@
 //   - the desktop flavour of the build, pointed at each of those Workers,
 //   - the fixture pages. These start last, so Playwright waits for all of it.
 import { spawn } from 'node:child_process'
-import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -36,6 +36,11 @@ await Promise.all([
 
 // Bundled once for all of them: the static files it serves have to exist first.
 await run('pnpm', ['exec', 'wrangler', 'deploy', '--dry-run', '--outdir', `${persist}/seed/bundle`], { cwd: server })
+
+// Tests run under the site's own headers, but extensions have an address of their own here (e2e-serve.mjs).
+const headers = join(web, 'dist/_headers'), rules = readFileSync(headers, 'utf8')
+if (!rules.includes("frame-src 'self' https")) throw new Error('public/_headers changed its frame-src: update this allowance')
+writeFileSync(headers, rules.replace("frame-src 'self' https", "frame-src 'self' http://127.0.0.1:*/api/x/ https"))
 
 for (const slot of slots) {
   const dir = `${persist}/${slot}`, { app, desktop } = portsFor(slot)

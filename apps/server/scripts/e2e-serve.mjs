@@ -41,6 +41,8 @@ const mf = new Miniflare(convertV4MiniflareOptions({
       ...settings.bindings,
       ALLOWED_ORIGINS: `tauri://localhost,http://localhost:${DESKTOP_PORT}`,
       DEV_DIAG: '1',
+      // Another origin than the app's, as on the site.
+      EXTENSIONS_URL: process.env.EXTENSIONS_URL ?? `http://127.0.0.1:${PORT}/api`,
       MIN_CLIENT: '0.0.0',
       ASSET_TOKEN_SECRET: 'e2e-only-not-a-real-secret',
       CONS_FYI_CATALOG: 'enabled',

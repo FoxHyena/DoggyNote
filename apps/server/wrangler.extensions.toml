@@ -1,0 +1,11 @@
+# Serves published extensions' pages from an address of their own (src/extensionHost.ts).
+# Deployed with the main Worker once EXTENSIONS_URL is set in wrangler.toml.
+# Never give it the database, a secret or a route on notepad.dog.
+name = "doggynote-extensions"
+main = "src/extensionHost.ts"
+compatibility_date = "2026-09-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "doggynote-assets"

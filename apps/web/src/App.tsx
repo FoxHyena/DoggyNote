@@ -9,6 +9,7 @@ import { COPY } from '@doggynote/theme'
 import * as doc from './state/doc.ts'
 import { createTheme } from './theme.ts'
 import { Canvas } from './canvas/Canvas.tsx'
+import { startPublished } from './state/extensionFrames.ts'
 import { SmartCardPicker } from './ui/SmartCardPicker.tsx'
 import { Toolbar } from './ui/Toolbar.tsx'
 import { TopBar } from './ui/TopBar.tsx'
@@ -134,6 +135,8 @@ function EditorApp() {
     // After every sign-in, not only the first: a device's notifications belong to the session just made.
     void startPush().catch(() => {})
   }
+
+  createEffect(() => { if (phase() === 'ready') onCleanup(startPublished()) })
 
   onMount(async () => {
     const s = await checkSession()

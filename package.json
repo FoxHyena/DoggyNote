@@ -9,7 +9,8 @@
     "test": "vitest run",
     "test:e2e": "pnpm --filter web test:e2e",
     "test:changed": "node --experimental-strip-types --no-warnings scripts/test-changed.mjs",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "extension:publish": "node apps/server/scripts/publish-extension.mjs"
   },
   "devDependencies": {
     "typescript": "~6.0.2",

@@ -14,6 +14,8 @@ import { Icon } from './icons.tsx'
 import { AdminDashboard } from './AdminDashboard.tsx'
 import { AgentConnections } from './AgentConnections.tsx'
 import { ClipperConnections } from './ClipperConnections.tsx'
+import { Extensions } from './Extensions.tsx'
+import { published } from '../state/extensionFrames.ts'
 import { AboutDialog } from './AboutDialog.tsx'
 import { ThemeToggle, type ThemeToggleProps } from '../ThemeToggle.tsx'
 import { COPY } from '@doggynote/theme'
@@ -47,6 +49,7 @@ export function AccountMenu(props: ThemeToggleProps) {
   const [people, setPeople] = createSignal(false)
   const [agents, setAgents] = createSignal(false)
   const [clipper, setClipper] = createSignal(false)
+  const [extensions, setExtensions] = createSignal(false)
   const [signingOut, setSigningOut] = createSignal(false)
   const [logoutError, setLogoutError] = createSignal<Error>()
   const canKeepCopy = () => logoutError() instanceof PendingLocalWork
@@ -217,6 +220,7 @@ export function AccountMenu(props: ThemeToggleProps) {
           </Show>
           <button class="menu-item" data-testid="manage-agents" onClick={() => { close(); setAgents(true) }}>Agent connections</button>
           <button class="menu-item" data-testid="manage-clipper" onClick={() => { close(); setClipper(true) }}>Chrome connections</button>
+          <Show when={published()?.enabled}><button class="menu-item" data-testid="manage-extensions" onClick={() => { close(); setExtensions(true) }}>Extensions</button></Show>
           <a class="menu-item" data-testid="open-guides" href={GUIDES_URL} target="_blank" rel="noopener" onClick={() => close()}>{COPY.guides.open}</a>
           <button class="menu-item" data-testid="about" onClick={() => { close(); setAbout(true) }}>About &amp; credits</button>
           <button class="menu-item" data-testid="sign-out" onClick={() => void signOut()}>
@@ -241,6 +245,7 @@ export function AccountMenu(props: ThemeToggleProps) {
       <Show when={about()}><AboutDialog onClose={() => { setAbout(false); trigger.focus() }} /></Show>
       <Show when={agents()}><AgentConnections onClose={() => { setAgents(false); trigger.focus() }} /></Show>
       <Show when={clipper()}><ClipperConnections onClose={() => { setClipper(false); trigger.focus() }} /></Show>
+      <Show when={extensions()}><Extensions onClose={() => { setExtensions(false); trigger.focus() }} /></Show>
       <Show when={people()}>
         <AdminDashboard onClose={() => { setPeople(false); trigger.focus() }} />
       </Show>

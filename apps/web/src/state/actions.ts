@@ -78,7 +78,8 @@ const onGrid = (n: number) => (snapToGrid() ? snap(n) : Math.round(n))
 
 function baseCard<T extends CardType>(type: T, place: Placement, content: CardContent[T], extra: Partial<Card> = {}, onBoard?: Id): Card<T> {
   const b = onBoard ?? boardId()
-  const size = DEFAULT_SIZE[type]
+  // Extension cards aren't in CARD_TYPES; they bring their own size.
+  const size = DEFAULT_SIZE[type] ?? { w: extra.w ?? 320, h: extra.h ?? 160 }
   const inColumn = 'columnId' in place
   const point = inColumn ? { x: 0, y: 0 } : { x: onGrid(place.at.x - size.w / 2), y: onGrid(place.at.y - 20) }
   let area: Card | undefined

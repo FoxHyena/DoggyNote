@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { EXTENSION_FRAME, livePoint, presenceInput, type LivePoint, type LivePresence, type RoomEvent } from '@doggynote/core'
 import type { AppEnv, Env, User } from './env.ts'
 import { requireUser } from './auth.ts'
+import { extensionsOn } from './extensions.ts'
 import { loadAccess } from './access.ts'
 
 type Attachment = { member: LivePresence; hash: string; board: string; seen: number; last: number; lastPing?: number; windowStart?: number; windowCount?: number }
@@ -213,13 +214,13 @@ export class BoardRoom {
     await this.ctx.storage.setAlarm(Date.now() + 15_000)
   }
   /**
-   * Pass an extension's message to everyone else on the board (prototype: DEV_DIAG only).
+   * Pass an extension's message to everyone else on the board (only where extensions are on).
    * Who may send and receive is checked at most once a second rather than per message,
    * so someone who loses access stops getting these within a second.
    */
   private async relay(socket: WebSocket, a: Attachment, data: Record<string, unknown>, size: number) {
     const { id, messages } = data
-    if (this.env.DEV_DIAG !== '1' || typeof id !== 'string' || !Array.isArray(messages) || size > EXTENSION_FRAME.bytes) return
+    if (!extensionsOn(this.env) || typeof id !== 'string' || !Array.isArray(messages) || size > EXTENSION_FRAME.bytes) return
     const now = Date.now()
     let rate = this.relayRate.get(socket)
     if (!rate || now - rate.start >= 1000) this.relayRate.set(socket, rate = { start: now, count: 0 })
