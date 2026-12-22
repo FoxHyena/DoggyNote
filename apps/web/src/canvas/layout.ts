@@ -168,6 +168,7 @@ export function stackedChildRect(col: Card, id: Id): Rect | null {
   const pos = worldPosition(col)
   let y = pos.y + COLUMN_HEADER + COLUMN_INSET - 1
   for (const k of kids) {
+    if (hiddenByColumn(k.id)) continue
     const h = cardHeight(k)
     if (k.id === id) return { x: pos.x + COLUMN_INSET + 1, y, w: col.w - (COLUMN_INSET + 1) * 2, h }
     y += h + COLUMN_INSET

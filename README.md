@@ -94,6 +94,7 @@ pnpm dev                          # web app on http://localhost:5173
 pnpm --filter desktop dev         # the Mac app against the dev server
 
 pnpm test                         # unit tests
+pnpm test:changed                 # only the tests your changes need (docs/testing.md)
 pnpm test:e2e                     # Playwright end-to-end tests, WebKit + Chromium
 ```
 
@@ -104,6 +105,14 @@ Display names require `0020_display_names.sql` before deploying the updated Work
 For multiplayer, apply migrations through `0012_multiplayer.sql` and release the Worker, web app and compatible desktop updater together. Desktop versions below `0.3.0`, and clients without sync protocol 3, are prompted to update. Older queued note replacements become recovery drafts. [Multiplayer architecture, release ordering and rollback limits](docs/multiplayer.md) describe the coordinated release; deployment remains a separate action.
 
 The Worker needs one secret, `ASSET_TOKEN_SECRET`, which signs image and file URLs for the desktop app. `deploy:all` generates it if it's missing. To set it by hand, run `openssl rand -base64 32 | pnpm --filter server exec wrangler secret put ASSET_TOKEN_SECRET`. The security review and its open items are in [`docs/security-review-2026-10.md`](docs/security-review-2026-10.md).
+
+Notifications need a key of their own. Until it's set, the app doesn't offer them. Run this once, and keep the key: replacing it means everyone has to open DoggyNote again before notifications reach them.
+
+```bash
+cd apps/server && node scripts/vapid-key.mjs | pnpm exec wrangler secret put VAPID_KEY
+```
+
+They arrive through the browser's own push service (Apple, Google, Mozilla or Microsoft), which can't read them. On an iPhone or iPad, add DoggyNote to the Home Screen first. The Mac app doesn't have them yet.
 
 Movie and show cards use [TMDB](https://www.themoviedb.org). Make a free account, open Settings → API, and copy the **API Read Access Token**. Then run `pnpm --filter server exec wrangler secret put TMDB_TOKEN` and paste it. Without the token the app still works, and movie search says it isn't set up yet. Posters are copied into R2 when a title is picked, so boards, share links and exports don't depend on TMDB afterwards.
 

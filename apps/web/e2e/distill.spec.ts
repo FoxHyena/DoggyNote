@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { freshBoard } from './helpers.ts'
+import { freshBoard, shareLoaded } from './helpers.ts'
 
 test('the creation rail puts everyday cards first and keeps occasional tools available', async ({ page }) => {
   await freshBoard(page)
@@ -47,6 +47,7 @@ test('one invitation permission applies to username invites and links', async ({
   await expect(panel.getByTestId('share-member').filter({ hasText: 'fido' })).toContainText('Can edit')
   const link = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/shares'))
   await permission.selectOption('view')
+  await shareLoaded(page)
   await page.getByTestId('create-share').click()
   expect((await link).postDataJSON().permission).toBe('view')
   await expect(panel.getByRole('region', { name: 'Existing links' })).toContainText('View only')

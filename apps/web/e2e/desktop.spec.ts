@@ -1,5 +1,5 @@
 import { editProfile } from './profile-checks.ts'
-import { waitForSync } from './helpers.ts'
+import { waitForSync, shareLoaded } from './helpers.ts'
 import { expect, test } from '@playwright/test'
 import { addNote, cardByText, freshBoard } from './helpers.ts'
 import { API_PORT, DESKTOP_PORT } from './ports.ts'
@@ -109,6 +109,7 @@ test('desktop: sign in with a Keychain token, sync cross-origin, open links in t
 
   // Share links point at the server, not tauri://.
   await page.getByTestId('share').click()
+  await shareLoaded(page)
   await page.getByTestId('create-share').click()
   await expect(page.getByTestId('share-url').first()).toHaveValue(new RegExp(`^http://localhost:${API_PORT}/s/`))
 
@@ -133,7 +134,8 @@ test('desktop: sign in with a Keychain token, sync cross-origin, open links in t
   await page.evaluate(() => sessionStorage.removeItem('locked-keychain'))
   await page.getByRole('button', { name: 'Retry sign-out' }).click()
   await expect(page.getByTestId('login-form')).toBeVisible()
-  expect(await page.evaluate(() => (window as unknown as { __fakeKeychain: { token: string | null } }).__fakeKeychain.token)).toBeNull()
+  // The sign-in form can show while the retry is still clearing Keychain: the server has already ended the session.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fakeKeychain: { token: string | null } }).__fakeKeychain.token)).toBeNull()
 })
 
 test('desktop: zoomed-out overview draws image thumbnails loaded cross-origin', async ({ page }) => {

@@ -6,6 +6,8 @@ import { waitForSync } from './helpers.ts'
 import { expect, test, type Page } from '@playwright/test'
 import { MOD, addNote, at, camera, cardByText, clickEmpty, dragBy, freshBoard } from './helpers.ts'
 
+test.use({ deviceScaleFactor: 2 }) // Sizes here depend on the screen's density.
+
 test.beforeEach(async ({ page }) => {
   await freshBoard(page)
 })
@@ -297,9 +299,8 @@ test.describe('connectors', () => {
     await dragBy(page, b, 160, -40)
     await clickEmpty(page)
     const r3 = await worldRect(page, b)
-    const moved = await pathEnd(line)
-    expect(moved.x).toBeCloseTo(r3.x + r3.w / 2, 0)
-    expect(moved.y).toBeCloseTo(r3.y - 8, 0)
+    await expect.poll(async () => Math.abs((await pathEnd(line)).x - (r3.x + r3.w / 2))).toBeLessThan(0.5) // the line follows a frame later
+    expect((await pathEnd(line)).y).toBeCloseTo(r3.y - 8, 0)
   })
 
   test('the Line tool connects facing sides, which follow the cards', async ({ page }) => {
@@ -317,9 +318,8 @@ test.describe('connectors', () => {
     await dragBy(page, b, -300, 260)
     await clickEmpty(page)
     const rb2 = await worldRect(page, b)
-    const end2 = await pathEnd(line)
-    expect(end2.x).toBeCloseTo(rb2.x + rb2.w / 2, 0)
-    expect(end2.y).toBeCloseTo(rb2.y - 8, 0)
+    await expect.poll(async () => Math.abs((await pathEnd(line)).x - (rb2.x + rb2.w / 2))).toBeLessThan(0.5) // the line follows a frame later
+    expect((await pathEnd(line)).y).toBeCloseTo(rb2.y - 8, 0)
   })
 
   test('Line tool: click two cards to connect them', async ({ page }) => {

@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { freshBoard, postSync, pullAllObjects } from './helpers.ts'
+import { saveCamera } from './touch.ts'
 
 export async function columnFixture(page: Page, count = 20) {
   const prefix = crypto.randomUUID()
@@ -17,7 +18,7 @@ export async function columnFixture(page: Page, count = 20) {
   ]
   const response = await postSync(page.request, { data: { changes: objects.map((o) => ({ id: o.id, patch: o })) } })
   expect(response.ok(), await response.text()).toBe(true)
-  await page.evaluate((id) => localStorage.setItem(`doggynote.cam.${id}`, JSON.stringify({ x: 0, y: 0, zoom: 1 })), boardId)
+  await saveCamera(page, { x: 0, y: 0, zoom: 1 })
   await page.reload()
   const column = page.locator(`[data-card-id="${col}"]`)
   await expect(column).toBeVisible()

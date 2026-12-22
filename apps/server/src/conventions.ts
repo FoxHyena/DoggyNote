@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { editionId, readEdition, type ConventionEdition } from '@doggynote/core'
 import type { AppEnv } from './env.ts'
+import { findIcon, storeIcon } from './conventionLogo.ts'
 
 export const conventions = new Hono<AppEnv>()
 const origin = 'https://data.cons.fyi'
@@ -45,4 +46,22 @@ conventions.get('/conventions/:id', async c => {
     if (!event || event.id !== id) throw new Error('Missing edition')
     return c.json({ enabled: true, event, checkedAt: Date.now() })
   } catch { return c.json({ error: 'Could not refresh this edition.' }, 503) }
+})
+
+/**
+ * The organizer's icon for a convention board's tile, stored as an image asset.
+ * The site comes from cons.fyi's record, never from the client. `assetId` is null
+ * when the site has no usable icon; the tile then keeps its paw.
+ */
+conventions.post('/conventions/:id/logo', async c => {
+  const id = c.req.param('id')
+  if (!editionId.test(id)) return c.json({ error: 'Invalid edition' }, 400)
+  if (c.env.CONS_FYI_CATALOG !== 'enabled') return c.json({ assetId: null })
+  try {
+    const response = await fetch(`${c.env.CONS_FYI_BASE ?? origin}/events/${id}.json`, { signal: AbortSignal.timeout(8000) })
+    const event = response.ok && readEdition(await response.json())
+    if (!event || event.id !== id || !event.officialUrl) return c.json({ assetId: null })
+    const icon = await findIcon(event.officialUrl)
+    return c.json({ assetId: icon ? await storeIcon(c.env, icon, c.get('user').id) : null })
+  } catch { return c.json({ error: 'Could not fetch the convention’s icon.' }, 503) }
 })

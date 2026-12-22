@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { MOD, freshBoard, dragBy, waitForSync, postSync, pullAllObjects } from './helpers.ts'
 import { areaHeaderFlow } from './area-header-flow.ts'
+import { saveCamera } from './touch.ts'
 
 test('area headers stay attached through horizontal panning and zoom', async ({ page }, info) => {
   test.setTimeout(60_000)
@@ -201,9 +202,7 @@ test('resizing changes the minimum, expansion retains the origin, and empty inte
   const noteBefore=await f.element(f.note).boundingBox()
   const handle=area.getByTestId('resize-handle'),b=(await handle.boundingBox())!
   await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.mouse.move(b.x+b.width/2+90,b.y+b.height/2+60,{steps:8});await page.mouse.up()
-  await waitForSync(page)
-  const row=(await pullAllObjects(page.request)).objects.find(o=>o.id===f.area)
-  expect(row.w).toBe(990);expect(row.h).toBe(560)
+  await expect.poll(async()=>{const row=(await pullAllObjects(page.request)).objects.find(o=>o.id===f.area);return [row.w,row.h]}).toEqual([990,560])
   expect(await f.element(f.note).boundingBox()).toEqual(noteBefore)
   await page.keyboard.press(`${MOD}+z`)
   const frame=(await area.boundingBox())!
@@ -266,7 +265,7 @@ test('offline removal survives restart and safely detaches a concurrent join ove
   expect((await postSync(page.request,{data:{changes:[{id:areaId,patch:area}]}})).ok()).toBe(true)
   const notes=Array.from({length:230},(_,i)=>({...base,id:`${prefix}-${i}`,type:'todo',content:{title:`Context ${i}`,items:[]},x:24+(i%10)*300,y:72+Math.floor(i/10)*150}))
   for(let i=0;i<notes.length;i+=200)expect((await postSync(page.request,{data:{changes:notes.slice(i,i+200).map(o=>({id:o.id,patch:o}))}})).ok()).toBe(true)
-  await page.evaluate(id=>localStorage.setItem(`doggynote.cam.${id}`,JSON.stringify({x:0,y:0,zoom:1})),board)
+  await saveCamera(page,{x:0,y:0,zoom:1})
   await page.reload();const areaEl=page.locator(`[data-card-id="${areaId}"]`)
   await expect(areaEl).toBeVisible();await waitForSync(page)
   // The large family's controls stay at the area's right edge; pan to reach them.
