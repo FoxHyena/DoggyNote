@@ -1,5 +1,5 @@
 import type { Card, Id } from '@doggynote/core'
-import { API_BASE, api, apiRaw, isShareViewer } from './api.ts'
+import { API_BASE, ApiError, api, apiRaw, isShareViewer } from './api.ts'
 import * as doc from './doc.ts'
 
 export type Unfurled = { title?: string; description?: string; image?: string; siteName?: string }
@@ -23,6 +23,9 @@ export async function unfurl(id: Id, opts: { keepStatusOnError?: boolean } = {})
     const cur = currentCard()
     if (cur) doc.silent({ [id]: { content: { ...cur.content, ...meta, title: meta.title || cur.content.title, status: 'ok' } } as Partial<Card> })
   } catch (err) {
+    // A reload cuts a lookup off with the same error as an unreachable server. A page that is closing doesn't outlive
+    // this wait, so its card stays pending and is looked up again next time.
+    if (!(err instanceof ApiError)) await new Promise((resolve) => setTimeout(resolve, 1000))
     const cur = currentCard()
     // Offline: leave it pending so it retries next time the card mounts.
     if (cur && navigator.onLine && !opts.keepStatusOnError) doc.silent({ [id]: { content: { ...cur.content, status: 'error' } } as Partial<Card> })
