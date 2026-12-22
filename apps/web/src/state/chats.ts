@@ -93,7 +93,10 @@ export async function loadChat(id: string) {
   try {
     const thread = await api<ChatThread>(`/api/chats/${encodeURIComponent(id)}`)
     if (owner !== user()?.id || !canReadBoard(card.boardId)) return
-    signal[1](thread)
+    // Keep the message objects that didn't change: a new one is drawn again, which drops focus and selected text.
+    const shown = new Map(signal[0]()?.turns.map((turn) => [turn.id, turn]))
+    const turns = thread.turns.map((turn) => { const old = shown.get(turn.id); return old && JSON.stringify(old) === JSON.stringify(turn) ? old : turn })
+    signal[1]({ ...thread, turns })
     await idb.put('meta', key, thread)
   } catch (error) {
     if (error instanceof ApiError && [401,403,404].includes(error.status)) { signal[1](null); await idb.del('meta', key) }
