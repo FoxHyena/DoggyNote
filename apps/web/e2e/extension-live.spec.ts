@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { MOD, clickEmpty, freshBoard, postSync, waitForSync } from './helpers.ts'
+import { MOD, clickEmpty, freshBoard, postSync, pullAllObjects, waitForSync } from './helpers.ts'
 import { seedCards } from './touch.ts'
 
 // Prototype: several people using one extension at the same time (docs/extensions-prototype.md).
@@ -244,6 +244,7 @@ test('a refused save leaves the ones before it, and undefined removes a value li
 
 test('a session is one undo step even when leaving saves something new', async ({ page }) => {
   await alone(page)
+  const card = await page.locator('[data-type="extension"]').getAttribute('data-card-id')
   await inside(page).evaluate(() => {
     const field = document.getElementById('name') as HTMLInputElement
     field.oninput = null
@@ -253,7 +254,8 @@ test('a session is one undo step even when leaving saves something new', async (
   await frame(page).getByRole('button', { name: 'Add one' }).click()
   await frame(page).getByLabel('Name').fill('Rex')
   await clickEmpty(page)
-  await expect.poll(() => values(page)).toEqual({ count: 1, name: 'Rex' })
+  // Saved, not only set in the page: that's a moment earlier, and an undo in between is right to leave the name.
+  await expect.poll(async () => (await pullAllObjects(page.request)).objects.find((o) => o.id === card)).toMatchObject({ ext_count: 1, ext_name: 'Rex' })
   await page.keyboard.press(`${MOD}+z`)
   await expect.poll(() => values(page)).toEqual({})
 })
