@@ -165,6 +165,25 @@ test('completed answers branch at a chosen point and save as editable notes with
   await expect(page.locator('[data-type="todo"]').getByRole('checkbox')).toHaveCount(2)
 })
 
+test('a sync landing while a conversation is being renamed keeps the typed name', async ({ page }) => {
+  await freshBoard(page, 'Rename during sync')
+  await waitForSync(page)
+  let release!: () => void, held = 0
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/sync**', async (route) => { const response = await route.fetch(); held++; await gate; await route.fulfill({ response }) })
+  await page.getByTestId('tool-chat').click()
+  await page.locator('[data-type="chat"]').getByRole('button', { name: 'Open conversation' }).click()
+  const chat = page.getByTestId('chat-conversation'), title = chat.getByRole('textbox', { name: 'Conversation title' })
+  await chat.getByRole('button', { name: 'Rename conversation' }).click()
+  await title.fill('Kickoff planning')
+  await expect.poll(() => held).toBeGreaterThan(0)
+  release()
+  await waitForSync(page)
+  await expect(title).toHaveValue('Kickoff planning')
+  await page.keyboard.press('Enter')
+  await expect(chat.getByRole('heading', { name: 'Kickoff planning', exact: true })).toBeVisible()
+})
+
 test('source edits, disconnection and oversize errors are inspectable and recoverable', async ({ page }) => {
   await freshBoard(page, 'Context recovery')
   const note = await addNote(page, 'Original context', 0.35, 0.35)
