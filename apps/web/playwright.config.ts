@@ -17,7 +17,7 @@ export default defineConfig({
   // The perf budget runs as its own non-blocking CI job (PERF=1); shared runners are too noisy to gate on.
   grepInvert: process.env.CI && !process.env.PERF ? /@perf/ : undefined,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'list',
+  reporter: process.env.CI ? [['line'], ['html', { open: 'never' }], ['./e2e/ci-reporter.ts']] : 'list',
   globalSetup: './e2e/global-setup.ts',
   use: { baseURL: `http://localhost:${WEB_PORT}`, storageState: AUTH_FILE, extraHTTPHeaders: { 'x-doggynote-protocol': '4' } },
   // WebKit is what Tauri runs on macOS; Chromium is what most share-link viewers use.
