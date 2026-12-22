@@ -321,7 +321,8 @@ function applyTx(tx: Transaction) {
       const restoring = state.objs[c.id]?.purged && c.after.purged === false && c.after.kind === 'card' && c.after.type === 'note'
       // A deliberate creation redo restores the current shared text, including
       // peers' work. An old queued creation has no such restoration intent.
-      const after = restoring ? { ...c.after, content: { md: noteDoc(c.id).getText('markdown').toString() } } as Partial<Obj> : c.after
+      // The server's deleted copy may already have replaced ours, so its shared state comes back too.
+      const after = restoring ? { ...c.after, content: { md: noteDoc(c.id).getText('markdown').toString() }, noteState: noteState(noteDoc(c.id)) } as Partial<Obj> : c.after
       applyPatchToStore(c.id, after)
       record(c.id, restoring ? { ...after, noteRestore: true } as Partial<Obj> : after)
     }
@@ -669,6 +670,13 @@ export function receiveRemote(rows: Obj[]) {
         else Y.applyUpdate(document, decodeUpdate(row.noteState), REMOTE_ORIGIN)
         row.content = { md: document.getText('markdown').toString() }
         row.noteState = noteState(document)
+      } else if (!row.noteState && !(row as { hidden?: boolean }).hidden && (outbox.get(row.id) as { noteRestore?: boolean } | undefined)?.noteRestore && state.objs[row.id]) {
+        // The server's copy of a note this device is bringing back: still deleted, so it has no shared
+        // text. Keep ours, or the note can't be edited until the restore has been saved and read back.
+        const document = noteDoc(row.id), queued = outbox.get(row.id)?.noteUpdate
+        // After a reload the queue can be the only place that still has the words.
+        if (queued) Y.applyUpdate(document, decodeUpdate(queued), REMOTE_ORIGIN)
+        Object.assign(row, { content: { md: document.getText('markdown').toString() }, noteState: noteState(document) })
       }
       // Someone else's private object (e.g. moved into their Toy box): the server
       // sends only a stub, and any copy on this device goes away.

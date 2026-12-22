@@ -279,3 +279,58 @@ test('a click counts when someone changes something else on the card meanwhile',
   await page.mouse.up()
   await expect(box).toBeChecked()
 })
+
+test('a note brought back by redo opens on a double-click while its return is still being saved', async ({ page }) => {
+  await freshBoard(page)
+  const note = await addNote(page, 'Back in a moment')
+  await waitForSync(page)
+  // Redo while the server's copy of the note, still marked deleted, is on its way. Then hold the save that
+  // brings the note back, so only this device knows it exists again.
+  let copySent!: () => void, redone!: () => void, checked!: () => void
+  const onItsWay = new Promise<void>((resolve) => { copySent = resolve })
+  const afterRedo = new Promise<void>((resolve) => { redone = resolve })
+  const afterCheck = new Promise<void>((resolve) => { checked = resolve })
+  await page.route('**/api/sync**', async (route) => {
+    if (route.request().method() === 'POST') {
+      if (route.request().postData()?.includes('"purged":false')) await afterCheck
+      return route.continue()
+    }
+    const response = await route.fetch()
+    if ((await response.text()).includes('"purged":true')) { copySent(); await afterRedo }
+    await route.fulfill({ response })
+  })
+  const restoring = page.waitForRequest((r) => r.method() === 'POST' && !!r.postData()?.includes('"purged":false'))
+  await page.getByTestId('undo').click()
+  await expect(note).toHaveCount(0)
+  await onItsWay
+  await page.getByTestId('redo').click()
+  await expect(note).toBeVisible()
+  redone()
+  await restoring
+  await note.dblclick()
+  await expect(page.getByTestId('note-editor')).toContainText('Back in a moment')
+  await page.keyboard.press('Escape')
+  checked()
+  await waitForSync(page)
+  await expect(note).toContainText('Back in a moment')
+})
+
+test('a note brought back by redo opens on a double-click while offline', async ({ page, context }) => {
+  await freshBoard(page)
+  const note = await addNote(page, 'Back without a signal')
+  await waitForSync(page)
+  const deleted = page.waitForResponse(async (r) => r.request().method() === 'GET' && r.url().includes('/api/sync') && (await r.text()).includes('"purged":true'))
+  await page.getByTestId('undo').click()
+  await expect(note).toHaveCount(0)
+  await deleted
+  await waitForSync(page)
+  await context.setOffline(true)
+  await page.getByTestId('redo').click()
+  await expect(note).toBeVisible()
+  await note.dblclick()
+  await expect(page.getByTestId('note-editor')).toContainText('Back without a signal')
+  await page.keyboard.press('Escape')
+  await context.setOffline(false)
+  await waitForSync(page)
+  await expect(note).toContainText('Back without a signal')
+})

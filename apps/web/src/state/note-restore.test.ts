@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { Card, Obj } from '@doggynote/core'
+import { noteDocument, type Card, type Obj } from '@doggynote/core'
 import * as doc from './doc.ts'
 
 const stored = vi.hoisted(() => ({ objects: new Map<string, unknown>(), outbox: new Map<string, unknown>() }))
@@ -13,7 +13,8 @@ const note = { id: 'n', kind: 'card', type: 'note', boardId: 'b', x: 0, y: 0, w:
 const queued = () => doc.pendingOutbox().find((change) => change.id === 'n')?.patch as Record<string, unknown> | undefined
 
 const open = async (objects: Obj[], outbox: [string, unknown][] = []) => {
-  stored.objects = new Map(objects.map((o) => [o.id, o]))
+  // The document keeps and changes the objects it is given: hand it copies, so each test starts from the same note.
+  stored.objects = new Map(objects.map((o) => [o.id, structuredClone(o)]))
   stored.outbox = new Map(outbox)
   await doc.load({ persist: true, readOnly: false })
 }
@@ -48,4 +49,43 @@ it('a queue stuck by an earlier version is repaired when the app opens', async (
   await open([board, note, { ...note, id: 'm' }], [['n', { noteRestore: true, h: 63 }], ['m', { purged: false, noteRestore: true }]])
   expect(queued()).toEqual({ h: 63 })
   expect(doc.pendingOutbox().find((change) => change.id === 'm')?.patch).toMatchObject({ purged: false, noteRestore: true, noteUpdate: expect.any(String) })
+})
+
+it("redone before the server's deleted copy arrives: the note keeps its text and can still be edited", () => {
+  doc.commit([doc.createChange(note)])
+  doc.undo()
+  const sent = structuredClone(doc.pendingOutbox())
+  doc.redo()
+  doc.ackOutbox(sent)
+  // A deleted note comes back without its shared text, and with whatever words the server had last.
+  doc.receiveRemote([{ ...note, content: { md: 'Older words' }, purged: true } as unknown as Obj])
+  expect(doc.getCard('n')).toMatchObject({ purged: false, content: { md: 'Walkies' }, noteState: expect.any(String) })
+  expect(doc.canWriteObject(doc.get('n'))).toBe(true)
+})
+
+it("redone after the server's deleted copy arrived: the note can be edited without waiting for the server", () => {
+  doc.commit([doc.createChange(note)])
+  doc.undo()
+  doc.ackOutbox(structuredClone(doc.pendingOutbox()))
+  doc.receiveRemote([{ ...note, content: { md: 'Older words' }, purged: true } as unknown as Obj])
+  doc.redo()
+  expect(doc.getCard('n')).toMatchObject({ purged: false, content: { md: 'Walkies' }, noteState: expect.any(String) })
+  expect(doc.canWriteObject(doc.get('n'))).toBe(true)
+  // The server owns noteState and refuses a change that carries it.
+  expect(queued()).not.toHaveProperty('noteState')
+})
+
+it('a restore queued by an earlier version, whose note lost its shared text, keeps the queued words', async () => {
+  doc.commit([doc.createChange(note)])
+  doc.undo()
+  doc.ackOutbox(structuredClone(doc.pendingOutbox()))
+  doc.redo()
+  const restore = structuredClone(queued())
+  await doc.resetLocal()
+  await open([board, { ...note, purged: false } as Obj], [['n', restore]])
+  doc.receiveRemote([{ ...note, content: { md: 'Older words' }, purged: true } as unknown as Obj])
+  expect(doc.getCard('n')).toMatchObject({ purged: false, content: { md: 'Walkies' } })
+  // Typing adds to the queued words instead of replacing them.
+  doc.noteDoc('n').getText('markdown').insert(7, ' at noon')
+  expect(noteDocument(queued()!.noteUpdate as string).getText('markdown').toString()).toBe('Walkies at noon')
 })
