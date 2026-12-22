@@ -3,6 +3,8 @@ import { FIXTURES } from './ports.ts'
 import { MOD, clickEmpty, freshBoard, postSync, pullAllObjects, waitForSync } from './helpers.ts'
 import { boardOf, seedCards, setCamera } from './touch.ts'
 
+test.use({ deviceScaleFactor: 2 }) // Sizes here depend on the screen's density.
+
 // Movie and show cards, against a stand-in TMDB (e2e/fixture-server.mjs): search
 // and pick, the poster stored as our own image, Watched, Details, pasted links.
 

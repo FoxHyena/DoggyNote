@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { freshBoard, waitForSync } from './helpers.ts'
+import { size } from './motion-helpers.ts'
 
 // Phones: a proposal previews on the board with a banner that fits the screen.
 
@@ -19,7 +20,7 @@ test('preview a proposal on a phone and approve it', async ({ page }) => {
   const width = page.viewportSize()!.width
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(width)
-  for (const id of ['proposal-approve', 'proposal-reject', 'proposal-exit']) expect((await page.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  for (const id of ['proposal-approve', 'proposal-reject', 'proposal-exit']) expect((await size(page.getByTestId(id))).height).toBeGreaterThanOrEqual(44)
   await expect(page.locator('[data-preview=added]', { hasText: 'Bring snacks' })).toBeVisible()
   await expect(page.getByTestId('mobile-dock')).toBeHidden()
   await page.getByTestId('proposal-approve').tap()
