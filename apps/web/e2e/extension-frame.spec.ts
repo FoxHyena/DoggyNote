@@ -117,7 +117,8 @@ for (const using of ['note', 'extension'] as const) {
       await page.getByText('hello').dblclick()
       await page.keyboard.press('End')
     } else {
-      await page.getByTestId('extension-card').nth(1).dblclick()
+      // Not by position: cards at the same height are in no fixed order.
+      await page.getByTestId('extension-card').filter({ has: page.locator('[src$=counter]') }).dblclick()
       await name.click()
       // Only the page in use runs, so there's nothing to grab with.
       await expect(page.getByTestId('extension-frame')).toHaveCount(1)
