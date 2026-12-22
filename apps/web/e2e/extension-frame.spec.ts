@@ -187,7 +187,8 @@ test('only so many frames run at once; the rest show their summary', async ({ pa
   await expect(page.getByTestId('extension-frame')).toHaveCount(1)
   await expect(page.getByTestId('extension-frame')).not.toHaveAttribute('inert', '')
   await expect(page.getByTestId('extension-summary')).toHaveCount(3)
-  // It takes an idle card's place, so the limit still holds afterwards.
+  // It takes an idle card's place, so the limit still holds afterwards. (Its page has to load before it can hear Escape.)
+  await ready(page)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('extension-frame')).toHaveCount(2)
   await expect(page.getByTestId('extension-summary')).toHaveCount(2)
