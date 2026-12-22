@@ -51,6 +51,11 @@ for (const slot of slots) {
 await Promise.all(slots.map(async (slot) => {
   while (!(await fetch(`http://localhost:${portsFor(slot).app}/api/health`).then((r) => r.ok, () => false))) await new Promise((r) => setTimeout(r, 100))
 }))
+// Wrangler's local proxy drops a request that reuses one of its connections just as that reaches 5 idle seconds, and
+// answers 500 if it wasn't a GET. Keep eight in use, about as many as a page opens. The live site has no such proxy.
+setInterval(() => {
+  for (const slot of slots) for (let i = 0; i < 8; i++) fetch(`http://localhost:${portsFor(slot).app}/api/health`).then((r) => r.arrayBuffer()).catch(() => {})
+}, 1000)
 process.env.FIXTURE_PORT = String(FIXTURE_PORT)
 await import('./fixture-server.mjs')
 
