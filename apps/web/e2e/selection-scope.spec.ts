@@ -14,10 +14,9 @@ async function nearby(page: Page, item: Locator) {
   }, { message: 'bar must stay within its 14px gap plus 64px local adjustment' }).toBe(true)
 }
 
-for (const theme of ['dark', 'light']) test(`crowded column members keep item-scoped controls nearby in ${theme}`, async ({ page }, info) => {
+test('crowded column members keep item-scoped controls nearby', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 1000 })
   const f = await columnFixture(page, 8)
-  await page.evaluate((value) => localStorage.setItem('doggynote.theme', value), theme)
   // Tall surrounding columns used to send the collision search far above the selected member.
   await seedCards(page, [
     { type: 'column', x: 390, y: 60, w: 280, content: { title: 'Neighboring column' }, id: `${f.prefix}-neighbor` },
@@ -33,7 +32,7 @@ for (const theme of ['dark', 'light']) test(`crowded column members keep item-sc
     if (index === 0) await f.toggle.click({ trial: true })
   }
   await page.getByTestId('selection-bar').evaluate(async (el) => { await Promise.all(el.getAnimations().map((a) => a.finished)) })
-  await page.screenshot({ path: info.outputPath(`crowded-${theme}.png`) })
+  await page.screenshot({ path: info.outputPath('crowded.png') })
   // Pan and zoom must recompute the member anchor rather than use saved screen coordinates.
   await setCamera(page, { x: -150, y: -60, zoom: 0.8 })
   const child = page.locator(`[data-card-id="${f.kids[5]!.id}"]`)

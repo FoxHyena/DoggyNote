@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { freshBoard, waitForSync } from './helpers.ts'
 import { seedCards, tap, tapEmpty, tapOn } from './touch.ts'
+import { size } from './motion-helpers.ts'
 
 // On a phone: tap to select, tap again to open the colour panel beside the
 // card, tap a dot. The selection bar's Edit opens it too; tapping the board closes it.
@@ -27,7 +28,7 @@ test('double-tap a colour card, tap a preset; Edit in the selection bar opens it
   expect(pb.x + pb.width).toBeLessThanOrEqual(vp.width)
   expect(pb.y + pb.height).toBeLessThanOrEqual(vp.height)
   const dot = panel.locator('[data-testid="colour-preset"][data-hex="#FFC53D"]')
-  expect((await dot.boundingBox())!.width).toBeGreaterThanOrEqual(32)
+  expect((await size(dot)).width).toBeGreaterThanOrEqual(32)
 
   await dot.tap()
   await expect(card.getByTestId('colour-hex')).toHaveText('#FFC53D')

@@ -14,6 +14,17 @@ export async function settled(sheet: Locator) {
   await sheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => undefined))))
 }
 
+/** An element's size once nothing it sits in is moving. Mid-glide, a 44 px button can measure 43.99997. */
+export async function size(target: Locator) {
+  await expect(target).toBeVisible()
+  return target.evaluate(async el => {
+    const moving = document.getAnimations().filter(a => a.effect?.getComputedTiming().endTime !== Infinity && (a.effect as KeyframeEffect | null)?.target?.contains(el))
+    await Promise.all(moving.map(a => a.finished.catch(() => undefined)))
+    const box = el.getBoundingClientRect(), round = (n: number) => Math.round(n * 1000) / 1000
+    return { width: round(box.width), height: round(box.height) }
+  })
+}
+
 /** Sample rendered frames; computed style inside a mutation callback can lag a paint. */
 export async function watchCamera(page: Page) {
   await page.getByTestId('world').evaluate(el => {

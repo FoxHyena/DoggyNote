@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { cardByText, freshBoard, postSync, waitForSync, shareLoaded } from './helpers.ts'
 import { Fingers, note, seedCards, selectionBarFits, tapOn } from './touch.ts'
-import { settled } from './motion-helpers.ts'
+import { settled, size } from './motion-helpers.ts'
 
 test('Add uses one aligned compact button grid with three leading cards', async ({ page }) => {
   await freshBoard(page)
@@ -50,7 +50,7 @@ test('note actions use a compact dock and Colour restores focus on dismissal', a
   expect(await palette.evaluate(el => el.querySelector('.tint-dots')!.getBoundingClientRect().top - el.querySelector('.selection-sheet-head')!.getBoundingClientRect().bottom)).toBeCloseTo(12, 0)
   // 32px dots, each with a 44px+ target around it.
   for (const dot of await palette.locator('.color-dot').all()) {
-    expect((await dot.boundingBox())!.height).toBeGreaterThanOrEqual(32)
+    expect((await size(dot)).height).toBeGreaterThanOrEqual(32)
     expect(await dot.evaluate((el) => el.getBoundingClientRect().height - 2 * parseFloat(getComputedStyle(el, '::after').top))).toBeGreaterThanOrEqual(44)
   }
   await page.getByTestId('swatch-sky').tap()
@@ -88,7 +88,7 @@ test('a board leads with Open and uses its actual colour; Rename and icons live 
   await expect(selected).toHaveAttribute('aria-pressed', 'true')
   expect(await selected.evaluate(el => getComputedStyle(el).outlineWidth)).toBe('2px')
   await expect(icons.locator('.icon-choice')).toHaveCount(8)
-  for (const choice of await icons.locator('.icon-choice').all()) expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  for (const choice of await icons.locator('.icon-choice').all()) expect((await size(choice)).height).toBeGreaterThanOrEqual(44)
   await page.getByTestId('icon-bone').tap()
   await page.getByTestId('selection-style-done').tap()
   await expect(page.getByTestId('selection-more')).toBeFocused()
@@ -114,7 +114,7 @@ test('phone sharing has one permission control with a touch target', async ({ pa
   await expect(panel.getByRole('status')).toHaveCount(0)
   await expect(panel.locator('select')).toHaveCount(1)
   const permission = panel.getByLabel('Invitation permission')
-  expect((await permission.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect((await size(permission)).height).toBeGreaterThanOrEqual(44)
   await expect(panel.locator('.share-members, .share-list')).toHaveCount(0)
   await expect(panel).not.toContainText('Private until')
   await expect(panel).not.toContainText('Leave this off')

@@ -1,5 +1,11 @@
+import { Agent } from 'node:http'
 import { defineConfig, devices } from '@playwright/test'
 import { FIXTURES, WEB_PORT, WORKERS, authFile } from './e2e/ports.ts'
+
+// A new connection for each request a test makes itself. The local Worker closes a connection without saying so, after
+// 5 idle seconds or a request body it didn't read, and the next request on it fails with ECONNRESET. Browsers handle
+// that themselves.
+Agent.prototype.keepSocketAlive = () => false
 
 const AUTH_FILE = authFile()
 const TOUCH_SPECS = /(mobile|tablet)-.*\.spec\.ts/
@@ -11,13 +17,15 @@ export default defineConfig({
   // The perf budget runs as its own non-blocking CI job (PERF=1); shared runners are too noisy to gate on.
   grepInvert: process.env.CI && !process.env.PERF ? /@perf/ : undefined,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'list',
+  reporter: process.env.CI ? [['line'], ['html', { open: 'never' }], ['./e2e/ci-reporter.ts']] : 'list',
   globalSetup: './e2e/global-setup.ts',
   use: { baseURL: `http://localhost:${WEB_PORT}`, storageState: AUTH_FILE, extraHTTPHeaders: { 'x-doggynote-protocol': '4' } },
   // WebKit is what Tauri runs on macOS; Chromium is what most share-link viewers use.
   // Phones and tablets run their own specs (mobile-*.spec.ts, tablet-*.spec.ts) with real touch emulation.
   projects: [
-    { name: 'webkit', testIgnore: TOUCH_SPECS, use: { ...devices['Desktop Safari'], storageState: AUTH_FILE } },
+    // One device pixel per pixel: drawing four times as many took WebKit 14–25% longer. The specs for code that reads
+    // the screen's density (image and poster sizes, avatars, animated stickers) ask for 2, and phones and tablets have it.
+    { name: 'webkit', testIgnore: TOUCH_SPECS, use: { ...devices['Desktop Safari'], deviceScaleFactor: 1, storageState: AUTH_FILE } },
     { name: 'chromium', testIgnore: TOUCH_SPECS, use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE } },
     { name: 'mobile-webkit', testMatch: /mobile-.*\.spec\.ts/, use: { ...devices['iPhone 15 Pro'], storageState: AUTH_FILE } },
     { name: 'mobile-chromium', testMatch: /mobile-.*\.spec\.ts/, use: { ...devices['Pixel 7'], storageState: AUTH_FILE } },
