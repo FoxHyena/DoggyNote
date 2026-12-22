@@ -413,15 +413,20 @@ test('keyboard ping restores focus and an off-screen ping is visible and announc
 test('an older queued note replacement becomes a recovery draft instead of overwriting collaborative text', async ({ page }) => {
   await freshBoard(page); const note = await addNote(page, 'Canonical shared text'); await waitForSync(page)
   const id = (await note.getAttribute('data-card-id'))!
-  // Fixture represents protocol-2 IndexedDB after an app upgrade.
+  // Fixture represents protocol-2 IndexedDB after an app upgrade. Write it with the app closed:
+  // a running app may still save the note's measured height over the same queue row.
+  const board = page.url()
+  await page.route('**/upgrade-seed', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Storage fixture</title>' }))
+  await page.goto('/upgrade-seed')
   await page.evaluate(async (id) => {
+    sessionStorage.clear()
     const db = await new Promise<IDBDatabase>((resolve) => { const r = indexedDB.open('doggynote'); r.onsuccess = () => resolve(r.result) })
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction('outbox', 'readwrite'); tx.objectStore('outbox').put({ content: { md: 'Older unsent replacement' } }, id)
       tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error)
     }); db.close()
   }, id)
-  await page.reload(); await expect(cardByText(page, 'Canonical shared text')).toBeVisible()
+  await page.goto(board); await expect(cardByText(page, 'Canonical shared text')).toBeVisible()
   await page.getByTestId('sync-status').click()
   const downloaded = page.waitForEvent('download'); await page.getByTestId('download-recovery').click()
   const { readFile } = await import('node:fs/promises')
