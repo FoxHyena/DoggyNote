@@ -38,8 +38,11 @@ async function fixture() {
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair
   const alarms: number[] = []
   const env = { DB: db, VAPID_KEY: JSON.stringify(await crypto.subtle.exportKey('jwk', pair.privateKey)) } as Env
-  const notifier = new Notifier({ storage: { async setAlarm(at: number) { alarms.push(at) } } } as unknown as DurableObjectState, env)
-  env.NOTIFIER = { idFromName: () => 'clock', get: () => notifier } as unknown as DurableObjectNamespace
+  let alarm: number | null = null
+  const notifier = new Notifier({ storage: { async getAlarm() { return alarm }, async setAlarm(at: number) { alarm = at; alarms.push(at) } } } as unknown as DurableObjectState, env)
+  env.NOTIFIER = { idFromName: () => 'clock', get: () => ({ fetch: (url: string, init: RequestInit) => notifier.fetch(new Request(url, init)) }) } as unknown as DurableObjectNamespace
+  /** As the runtime does: the alarm is cleared before its handler runs. */
+  const ring = async () => { alarm = null; await notifier.alarm() }
   const request = (path: string, body?: unknown, who = 'rex', method = body === undefined ? 'GET' : 'POST') => app.request(`/api${path}`, { method, headers: { authorization: `Bearer session-${who}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, env)
   const device = async (name: string) => {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']) as CryptoKeyPair
@@ -52,7 +55,7 @@ async function fixture() {
     return sent
   }
   const count = (table: string) => Number(sql.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n)
-  return { sql, env, request, device, service, count, alarms, notifier }
+  return { sql, env, request, device, service, count, alarms, ring }
 }
 
 it('encrypts exactly as the example in RFC 8291', async () => {
@@ -162,7 +165,33 @@ it('an alarm that fails tries again in a minute', async () => {
   const f = await fixture()
   f.env.DB = { prepare() { throw new Error('D1 is down') } } as unknown as D1Database
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  await f.notifier.alarm()
+  await f.ring()
   expect(f.alarms.at(-1)).toBeGreaterThan(Date.now() + 50_000)
   warn.mockRestore()
+})
+
+it('a saved time gets its alarm even if the database fails right after', async () => {
+  const f = await fixture(), db = f.env.DB, fireAt = Date.now() + 60_000
+  f.env.DB = { ...db, prepare(sql: string) { if (sql.includes('MIN(fire_at)')) throw new Error('D1 is down'); return db.prepare(sql) } } as unknown as D1Database
+  await scheduleNotification(f.env, { id: 'walk', userId: 'rex', title: 'Walk', body: 'x', fireAt })
+  expect(f.alarms).toEqual([fireAt])
+})
+
+it('a time saved while another notification is being sent keeps its alarm', async () => {
+  const f = await fixture(), db = f.env.DB, soon = Date.now() + 60_000
+  f.service(() => 201)
+  await scheduleNotification(f.env, { id: 'later', userId: 'rex', title: 'Later', body: 'x', fireAt: soon + 3_600_000 })
+  // The clock reads the next time, then this one is saved before it sets its alarm.
+  let saved = false
+  f.env.DB = { ...db, prepare(sql: string) {
+    if (!sql.includes('MIN(fire_at)') || saved) return db.prepare(sql)
+    saved = true
+    return { async first() {
+      const next = await db.prepare(sql).first()
+      await scheduleNotification(f.env, { id: 'soon', userId: 'rex', title: 'Soon', body: 'x', fireAt: soon })
+      return next
+    } }
+  } } as unknown as D1Database
+  await f.ring()
+  expect(f.alarms.at(-1)).toBe(soon)
 })

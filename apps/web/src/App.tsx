@@ -107,7 +107,6 @@ function EditorApp() {
       // Permissions and the personal home are established before showing cached content.
       await ready
       void startChatRuntime().catch(() => {})
-      void startPush().catch(() => {})
       doc.setWriteGuard((object) => canEditBoard(object.kind === 'board' ? object.id : object.boardId))
       if (!location.hash && boardId() === 'home' && !rememberedBoard()) openBoard(homeBoardId())
       // The remembered board may have been deleted. Only decide once the first
@@ -123,6 +122,8 @@ function EditorApp() {
     setSignedOut(false)
     setPhase('ready')
     startUpdateChecks()
+    // After every sign-in, not only the first: a device's notifications belong to the session just made.
+    void startPush().catch(() => {})
   }
 
   onMount(async () => {

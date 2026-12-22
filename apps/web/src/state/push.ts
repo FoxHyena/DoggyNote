@@ -13,6 +13,7 @@ const OWNER_KEY = 'doggynote.push'
 /** 'unavailable' hides the control: this browser or this server can't do it. */
 export const [pushState, setPushState] = createSignal<'unavailable' | 'off' | 'on'>('unavailable')
 let serverKey = ''
+let listening = false
 
 const base64url = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
@@ -30,13 +31,17 @@ async function register() {
 /** After signing in. Registers again if this person had them on: the browser may have renewed its address, and the session is new. */
 export async function startPush() {
   if (isTauri || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return
-  navigator.serviceWorker.addEventListener('message', (event) => { if (event.data?.type === 'open-board') openBoard(event.data.board) })
+  if (!listening) navigator.serviceWorker.addEventListener('message', (event) => { if (event.data?.type === 'open-board') openBoard(event.data.board) })
+  listening = true
   const { key } = await api<{ key: string | null }>('/api/push/key')
   if (!key) return
   serverKey = key
   const on = localStorage.getItem(OWNER_KEY) === user()?.id && Notification.permission === 'granted'
-  setPushState(on ? 'on' : 'off')
-  if (on) await register()
+  // On only once the server has this device: if registering fails, the switch says Off and can be tried again.
+  setPushState('off')
+  if (!on) return
+  await register()
+  setPushState('on')
 }
 
 /** Call straight from a tap: browsers only ask for permission then. */

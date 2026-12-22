@@ -41,6 +41,50 @@ test('someone else signing in on this browser doesn’t inherit them', async ({ 
   } finally { service.close() }
 })
 
+test('signing back in without a reload keeps this device’s notifications', async ({ page, request }) => {
+  const service = await pushService()
+  try {
+    await fakePush(page, service.subscription)
+    const me = await avatarUser(page)
+    await page.getByTestId('account').click()
+    await page.getByTestId('push-toggle').click()
+    await expect(page.getByTestId('push-toggle')).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Escape')
+    // An admin (or a password change elsewhere) ends the session; the next sync asks to sign in again.
+    expect((await request.delete(`/api/users/${me.id}/sessions`)).ok()).toBe(true)
+    await page.evaluate(() => { dispatchEvent(new Event('online')); dispatchEvent(new Event('focus')) })
+    const form = page.getByTestId('login-form')
+    await expect(form).toBeVisible({ timeout: 20_000 })
+    const registered = page.waitForResponse((r) => r.url().endsWith('/api/push/device') && r.ok())
+    await form.locator('[name=username]').fill(me.username)
+    await form.locator('[name=password]').fill('phototest123')
+    await form.locator('button[type=submit]').click()
+    await registered
+    await page.request.post('/api/push/test', { data: {} })
+    await expect.poll(() => service.received.length, { timeout: 20_000 }).toBe(1)
+  } finally { service.close() }
+})
+
+test('the switch says Off when this device could not be registered, and works again after', async ({ page }) => {
+  const service = await pushService()
+  try {
+    await fakePush(page, service.subscription)
+    await avatarUser(page)
+    await page.getByTestId('account').click()
+    await page.getByTestId('push-toggle').click()
+    await expect(page.getByTestId('push-toggle')).toHaveAttribute('aria-checked', 'true')
+    await page.route('**/api/push/device', (route) => route.fulfill({ status: 500, json: { error: 'Down' } }))
+    const failed = page.waitForResponse('**/api/push/device')
+    await page.reload()
+    await failed
+    await page.getByTestId('account').click()
+    await expect(page.getByTestId('push-toggle')).toHaveAttribute('aria-checked', 'false')
+    await page.unroute('**/api/push/device')
+    await page.getByTestId('push-toggle').click()
+    await expect(page.getByTestId('push-toggle')).toHaveAttribute('aria-checked', 'true')
+  } finally { service.close() }
+})
+
 test('blocked notifications say how to fix it', async ({ page }) => {
   await fakePush(page, {}, 'denied')
   await avatarUser(page)

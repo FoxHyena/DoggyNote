@@ -29,7 +29,7 @@ export async function scheduleNotification(env: Env, n: Scheduled) {
   await env.DB.prepare(`INSERT INTO notifications (id,user_id,board_id,title,body,fire_at) VALUES (?1,?2,?3,?4,?5,?6)
     ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id, board_id=excluded.board_id, title=excluded.title, body=excluded.body, fire_at=excluded.fire_at, attempts=0`)
     .bind(n.id, n.userId, n.boardId ?? null, n.title.slice(0, 100), n.body.slice(0, 300), n.fireAt).run()
-  await env.NOTIFIER.get(env.NOTIFIER.idFromName('clock')).fetch('https://notifier/arm', { method: 'POST' })
+  await env.NOTIFIER.get(env.NOTIFIER.idFromName('clock')).fetch('https://notifier/arm', { method: 'POST', body: String(n.fireAt) })
 }
 
 /** Send the one notification that has waited longest, if its time has come. One at a time stays well inside the free plan's limits per run. */
@@ -55,8 +55,9 @@ export async function sendNextDue(env: Env, now = Date.now()) {
 /** One alarm clock for the whole site. It sleeps until the next saved time, so it costs nothing while idle. */
 export class Notifier {
   constructor(private ctx: DurableObjectState, private env: Env) {}
-  async fetch(): Promise<Response> {
-    await this.arm()
+  /** Told the time, so a database error can't leave a saved notification with no alarm. */
+  async fetch(request: Request): Promise<Response> {
+    await this.wakeBy(Number(await request.text()))
     return new Response('ok')
   }
   async alarm() {
@@ -65,12 +66,17 @@ export class Notifier {
       await this.arm()
     } catch {
       console.warn('[push] send_failed')
-      await this.ctx.storage.setAlarm(Date.now() + 60_000)
+      await this.wakeBy(Date.now() + 60_000)
     }
   }
   private async arm() {
     const next = (await this.env.DB.prepare('SELECT MIN(fire_at) AS at FROM notifications').first<{ at: number | null }>())?.at
-    if (next != null) await this.ctx.storage.setAlarm(Math.max(next, Date.now()))
+    if (next != null) await this.wakeBy(next)
+  }
+  /** Never later than an alarm already set: one saved while we were sending must keep its time. */
+  private async wakeBy(at: number) {
+    const set = await this.ctx.storage.getAlarm()
+    if (set == null || at < set) await this.ctx.storage.setAlarm(Math.max(at, Date.now()))
   }
 }
 
