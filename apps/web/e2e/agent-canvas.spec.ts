@@ -319,3 +319,31 @@ test('a shared viewer can read saved history, cannot send, and loses transcript 
     await expect(viewer.locator('[data-type="chat"]')).toHaveCount(0)
   } finally { await context.close() }
 })
+
+test('a click on an answer counts while the conversation refreshes', async ({ page }) => {
+  await freshBoard(page, 'Refreshing conversation')
+  await page.getByTestId('tool-chat').click()
+  const chatId = await page.locator('[data-type="chat"]').getAttribute('data-card-id')
+  await waitForSync(page)
+  const { version } = await (await page.request.get(`/api/chats/${chatId}/context`)).json()
+  const begin = { operationId: crypto.randomUUID(), deviceId: 'refresh-fixture', runKey: 'a'.repeat(40), expectedRevision: 0, provider: 'claude', contextVersion: version, prompt: 'Make one task' }
+  expect((await page.request.post(`/api/chats/${chatId}/turns`, { data: begin })).status()).toBe(201)
+  expect((await page.request.post(`/api/chats/${chatId}/turns/${begin.operationId}/finish`, { data: { deviceId: begin.deviceId, runKey: begin.runKey, status: 'completed', answer: '- Book the park' } })).ok()).toBe(true)
+  const dialog = page.getByTestId('chat-conversation'), tasks = dialog.getByRole('button', { name: 'Propose to-do list' })
+  await page.goto(`${page.url()}?chat=${chatId}`)
+  await expect(tasks).toBeVisible()
+
+  // Reopened, it shows the copy on this device until the server's arrives. Here that comes between press and release.
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => { answer = resolve })
+  await page.route(`**/api/chats/${chatId}`, async (route) => { await held; await route.continue() })
+  await page.reload()
+  await tasks.hover()
+  await page.mouse.down()
+  const fresh = page.waitForResponse((r) => r.url().endsWith(`/api/chats/${chatId}`))
+  answer()
+  await (await fresh).finished()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await page.mouse.up()
+  await expect(page.getByRole('button', { name: 'Review on board' })).toBeVisible()
+})
