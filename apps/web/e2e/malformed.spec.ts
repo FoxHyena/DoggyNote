@@ -177,7 +177,8 @@ test('a typed table with wrong-typed values still draws, and nothing injected re
     } catch { /* the test ended with a pull in flight */ }
   })
   const errors: string[] = []
-  page.on('pageerror', (e) => errors.push(e.message))
+  // WebKit reports a sync request cut off by the reload below as a page error with this wording. It isn't one.
+  page.on('pageerror', (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message) })
   page.on('console', (m) => { if (m.type() === 'error') console.log('console error:', m.text()) })
   fromStart = true
   await page.reload()
