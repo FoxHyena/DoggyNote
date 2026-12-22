@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { cardByText, freshBoard, postSync, waitForSync } from './helpers.ts'
+import { cardByText, freshBoard, postSync, waitForSync, shareLoaded } from './helpers.ts'
 import { Fingers, note, seedCards, selectionBarFits, tapOn } from './touch.ts'
+import { settled } from './motion-helpers.ts'
 
 test('Add uses one aligned compact button grid with three leading cards', async ({ page }) => {
   await freshBoard(page)
@@ -43,6 +44,7 @@ test('note actions use a compact dock and Colour restores focus on dismissal', a
   await expect(bar.locator('.tint-dots')).toHaveCount(0)
   await page.getByTestId('selection-colour').tap()
   const palette = page.getByTestId('selection-style-sheet')
+  await settled(palette)
   expect((await palette.boundingBox())!.height).toBeLessThanOrEqual(185)
   expect((await palette.locator('.tint-dots').boundingBox())!.width).toBeLessThanOrEqual(220)
   expect(await palette.evaluate(el => el.querySelector('.tint-dots')!.getBoundingClientRect().top - el.querySelector('.selection-sheet-head')!.getBoundingClientRect().bottom)).toBeCloseTo(12, 0)
@@ -79,6 +81,7 @@ test('a board leads with Open and uses its actual colour; Rename and icons live 
   await page.getByTestId('selection-icon').tap()
   await expect(page.getByTestId('selection-more-menu')).toHaveCount(0)
   const icons = page.getByTestId('selection-style-sheet')
+  await settled(icons)
   expect((await icons.boundingBox())!.height).toBeLessThanOrEqual(185)
   const selected = icons.getByTestId('icon-paw')
   expect(await icons.evaluate(el => el.querySelector('.icon-choice')!.getBoundingClientRect().top - el.querySelector('.selection-sheet-head')!.getBoundingClientRect().bottom)).toBeCloseTo(12, 0)
@@ -137,6 +140,7 @@ test('phone sharing has one permission control with a touch target', async ({ pa
   await expect(page.getByTestId('share-allow-signup')).toBeVisible()
   expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(520)
   await expect(panel.getByText('Sign-in required. Accept within 7 days; access continues until removed.')).toBeVisible()
+  await shareLoaded(page)
   await page.getByTestId('create-share').tap()
   await expect(page.getByTestId('share-link')).toContainText('Can edit')
 })

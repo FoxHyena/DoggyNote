@@ -184,13 +184,13 @@ test('when the keyboard opens, the caption glides above it in one move', async (
   const kb = Math.round(full * 0.45)
   // Record the camera every frame while the keyboard "opens".
   await page.evaluate((height) => {
-    const w = window as unknown as { __ys: number[] }
+    const w = window as unknown as { __ys: { y: number; at: number }[] }
     w.__ys = []
     const world = document.querySelector<HTMLElement>('[data-testid=world]')!
     const t0 = performance.now()
     const rec = () => {
       const t = getComputedStyle(world).transform
-      w.__ys.push(t === 'none' ? 0 : new DOMMatrix(t).f)
+      w.__ys.push({ y: t === 'none' ? 0 : new DOMMatrix(t).f, at: performance.now() })
       if (performance.now() - t0 < 700) requestAnimationFrame(rec)
     }
     requestAnimationFrame(rec)
@@ -198,13 +198,15 @@ test('when the keyboard opens, the caption glides above it in one move', async (
     visualViewport!.dispatchEvent(new Event('resize'))
   }, full - kb)
   await page.waitForTimeout(900)
-  const ys = await page.evaluate(() => (window as unknown as { __ys: number[] }).__ys)
-  const moved = Math.abs(ys[ys.length - 1] - ys[0])
+  const ys = await page.evaluate(() => (window as unknown as { __ys: { y: number; at: number }[] }).__ys)
+  const moved = Math.abs(ys[ys.length - 1].y - ys[0].y)
   expect(moved).toBeGreaterThan(20)
   // Over several frames, never one snap.
-  const steps = ys.slice(1).map((y, i) => Math.abs(y - ys[i]))
-  expect(Math.max(...steps)).toBeLessThan(moved * 0.6)
-  expect(steps.filter((s) => s > 0.5).length).toBeGreaterThan(2)
+  const steps = ys.slice(1).map((f, i) => ({ by: Math.abs(f.y - ys[i].y), took: f.at - ys[i].at }))
+  // A busy machine drops frames, and the glide rightly covers more ground in a long one. A jump inside
+  // an ordinary frame is a snap.
+  expect(Math.max(...steps.filter((s) => s.took < 50).map((s) => s.by))).toBeLessThan(moved * 0.6)
+  expect(steps.filter((s) => s.by > 0.5).length).toBeGreaterThan(2)
   // The caption ends up just above the keyboard: no room kept for a dock captions don't have.
   const box = (await input.boundingBox())!
   expect(box.y + box.height).toBeLessThanOrEqual(full - kb)

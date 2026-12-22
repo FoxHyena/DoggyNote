@@ -187,7 +187,7 @@ test('a custom colour from the wheel, and a rename that clashes stays open with 
   await page.getByTestId('label-create').click()
   await expect(chips(card)).toHaveText(['Mood'])
   // A light custom colour gets black text; a dark one gets white.
-  expect(await background(chips(card).first())).toBe('rgb(161, 178, 195)')
+  await expect.poll(() => background(chips(card).first())).toBe('rgb(161, 178, 195)')
   await expect.poll(() => textColor(chips(card).first())).toBe('rgb(0, 0, 0)')
   await row(page, 'Mood').hover()
   await row(page, 'Mood').getByTestId('label-recolor').click()

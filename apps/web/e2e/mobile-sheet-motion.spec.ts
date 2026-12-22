@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { cardByText, freshBoard } from './helpers.ts'
+import { cardByText, freshBoard, shareLoaded } from './helpers.ts'
 import { Fingers, note, seedCards } from './touch.ts'
 
 test.beforeEach(async ({ page }) => {
@@ -239,6 +239,7 @@ test('a scrolled Share sheet keeps its grip above the sticky close control', asy
   await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
   // A fresh board's short form can fit without scrolling. Add a real link
   // to exercise the overflowing list and keep the grip and Close reachable.
+  await shareLoaded(page)
   await sheet.getByTestId('create-share').tap()
   await expect(sheet.getByTestId('share-link')).toHaveCount(1)
   const content = sheet.locator('.share-content')
