@@ -347,3 +347,25 @@ test('a click on an answer counts while the conversation refreshes', async ({ pa
   await page.mouse.up()
   await expect(page.getByRole('button', { name: 'Review on board' })).toBeVisible()
 })
+
+test('a conversation title keeps what was typed when a sync arrives before it is saved', async ({ page }) => {
+  await freshBoard(page, 'Renaming during a sync')
+  await page.getByTestId('tool-chat').click()
+  const card = page.locator('[data-type="chat"]'), chat = page.getByTestId('chat-conversation')
+  const id = (await card.getAttribute('data-card-id'))!
+  if (!await chat.isVisible()) await card.getByRole('button', { name: 'Open conversation' }).click()
+  await waitForSync(page)
+  await chat.getByRole('button', { name: 'Rename conversation' }).click()
+  const title = chat.getByRole('textbox', { name: 'Conversation title' })
+  await expect(title).toBeFocused()
+  await title.fill('Kickoff planning')
+  // Someone else moves the card.
+  const left = await card.evaluate((el) => el.style.left)
+  const { objects } = await pullAllObjects(page.request)
+  const x = objects.find((o: { id: string }) => o.id === id).x
+  expect((await postSync(page.request, { data: { changes: [{ id, patch: { x: x + 40 } }] } })).ok()).toBe(true)
+  await expect.poll(() => card.evaluate((el) => el.style.left)).not.toBe(left)
+  await expect(title).toHaveValue('Kickoff planning')
+  await page.keyboard.press('Enter')
+  await expect(chat.getByRole('heading', { name: 'Kickoff planning', exact: true })).toBeVisible()
+})
