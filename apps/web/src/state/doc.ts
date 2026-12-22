@@ -692,9 +692,15 @@ export function receiveRemote(rows: Obj[]) {
         continue
       }
       const pending = outbox.get(row.id)
-      const merged = pending ? { ...row, ...pending } : row
+      const merged = (pending ? { ...row, ...pending } : row) as Obj
+      // Keep the values that didn't change. A new copy of a card's content is drawn again from scratch, and a click
+      // or a tap that lands meanwhile is lost.
+      const shown = unwrap(state.objs[row.id]) as Record<string, unknown> | undefined
+      if (shown) for (const [k, v] of Object.entries(merged)) {
+        if (v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(shown[k])) (merged as Record<string, unknown>)[k] = shown[k]
+      }
       // Replace rather than merge: the server row is complete.
-      setState('objs', row.id, merged as Obj)
+      setState('objs', row.id, merged)
       for (const k of Object.keys(state.objs[row.id])) {
         if (!(k in merged)) setState('objs', row.id, k as never, undefined as never)
       }
