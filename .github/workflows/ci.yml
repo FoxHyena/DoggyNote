@@ -46,9 +46,10 @@ jobs:
           - { name: webkit 4/4, workers: 2, args: --project=webkit --shard=4/4 }
           - { name: chromium 1/2, workers: 4, args: --project=chromium --shard=1/2 }
           - { name: chromium 2/2, workers: 4, args: --project=chromium --shard=2/2 }
-          # Phones and tablets: touch emulation in both engines.
-          - { name: touch 1/2, workers: 3, args: --project=mobile-webkit --project=mobile-chromium --project=tablet-webkit --shard=1/2 }
-          - { name: touch 2/2, workers: 3, args: --project=mobile-webkit --project=mobile-chromium --project=tablet-webkit --shard=2/2 }
+          # Phones and tablets: touch emulation in both engines. The slower engine comes first,
+          # so the first job gets fewer tests to take the same time.
+          - { name: touch 1/2, workers: 3, args: --project=mobile-webkit --project=mobile-chromium --project=tablet-webkit --shard=1/2, weights: '40:60' }
+          - { name: touch 2/2, workers: 3, args: --project=mobile-webkit --project=mobile-chromium --project=tablet-webkit --shard=2/2, weights: '40:60' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -62,6 +63,7 @@ jobs:
       - run: xvfb-run --auto-servernum pnpm test:e2e ${{ matrix.args }}
         env:
           E2E_WORKERS: ${{ matrix.workers }}
+          PWTEST_SHARD_WEIGHTS: ${{ matrix.weights }}
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
