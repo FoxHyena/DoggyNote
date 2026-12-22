@@ -1,5 +1,5 @@
 import { For, Show, createSignal, onCleanup, onMount } from 'solid-js'
-import { api, API_BASE } from '../state/api.ts'
+import { api, API_BASE, GUIDES_URL } from '../state/api.ts'
 import { user } from '../state/session.ts'
 import { loadPublished, published, type PublishedExtension } from '../state/extensionFrames.ts'
 import { installModalKeys } from './agentDialog.ts'
@@ -61,7 +61,7 @@ export function Extensions(props: { onClose: () => void }) {
           <button class="menu-item" onClick={() => setSecret('')}>Done</button>
         </div>
       </Show>
-      <details class="agents-setup"><summary>How to publish</summary><p>From the DoggyNote folder, with your key in <code>DOGGYNOTE_EXTENSION_KEY</code>:</p><pre>{`${API_BASE || location.origin}` === 'https://notepad.dog' ? 'pnpm extension:publish path/to/extension' : `DOGGYNOTE_URL=${API_BASE || location.origin} pnpm extension:publish path/to/extension`}</pre><p>See <code>docs/publishing-extensions.md</code>.</p></details>
+      <details class="agents-setup"><summary>How to publish</summary><p>From the DoggyNote folder, with your key in <code>DOGGYNOTE_EXTENSION_KEY</code>:</p><pre>{`${API_BASE || location.origin}` === 'https://notepad.dog' ? 'pnpm extension:publish path/to/extension' : `DOGGYNOTE_URL=${API_BASE || location.origin} pnpm extension:publish path/to/extension`}</pre><p><a href={`${GUIDES_URL}/publish-an-extension`} target="_blank" rel="noopener">Read the guide to publishing</a></p></details>
     </section>
   </div>
 }

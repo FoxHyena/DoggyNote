@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { chooseAppearance } from './helpers.ts'
 
-type Guide = { slug: string; title: string; status: string; sections: { id: string; figures?: unknown[] }[] }
+type Guide = { slug: string; title: string; status: string; sections: { id: string; figures?: unknown[]; code?: string[]; flow?: { steps: { code?: string[] }[] } }[] }
 const CONTENT = 'src/docs/content'
 const published = readdirSync(CONTENT).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(`${CONTENT}/${f}`, 'utf8')) as Guide).filter((g) => g.status === 'published')
 
@@ -50,7 +50,7 @@ test('search, open a guide, jump to a section, follow a related guide and go bac
 test('browsing groups the guides by topic; a search ranks title matches first and matches word starts', async ({ page }) => {
   await page.goto('/docs')
   const main = page.locator('#docs-main')
-  for (const topic of ['Getting started', 'Working on boards', 'Research & media', 'Writing & drawing', 'Reference']) await expect(main.getByRole('heading', { name: topic, level: 3 })).toBeVisible()
+  for (const topic of ['Getting started', 'Working on boards', 'Research & media', 'Writing & drawing', 'Reference', 'For developers']) await expect(main.getByRole('heading', { name: topic, level: 3 })).toBeVisible()
   await expect(main.locator('.docs-guide-row')).toHaveCount(published.length)
   const search = page.getByRole('searchbox', { name: 'Sniff out a guide' })
   // Other words for the same thing, and words from the steps, find guides too.
@@ -64,6 +64,28 @@ test('browsing groups the guides by topic; a search ranks title matches first an
   // A word start, not any substring: "pen" isn't in "open".
   await search.fill('pen')
   await expect(main.locator('.docs-guide-row', { hasText: 'Fold a column away' })).toHaveCount(0)
+})
+
+test('someone new to extensions finds the guide, follows its commands and goes on to publishing', async ({ page }) => {
+  await page.goto('/docs')
+  // Found by what's in its code, too.
+  await page.getByRole('searchbox', { name: 'Sniff out a guide' }).fill('dn.broadcast')
+  await expect(page.locator('.docs-guide-row')).toHaveCount(1)
+  await page.locator('.docs-guide-row').click()
+  await expect(page.getByRole('heading', { name: 'Build an extension', exact: true, level: 1 })).toBeVisible()
+  // A step's commands, a line each, that can be selected and copied.
+  const install = page.locator('.docs-flow li').first().locator('pre')
+  await expect(install).toHaveText('git clone https://github.com/FoxHyena/DoggyNote.git\ncd DoggyNote\npnpm install', { useInnerText: true })
+  await install.click({ clickCount: 3 })
+  expect(await page.evaluate(() => getSelection()!.toString().trim())).not.toBe('')
+  // Code is only ever text: this tag is written out, not made into a button.
+  const react = page.locator('section', { has: page.locator('#react') }).locator('pre')
+  await expect(react).toContainText('<button onClick={add}>')
+  await expect(react.locator('button')).toHaveCount(0)
+  await page.locator('.docs-section').getByRole('link', { name: 'Publish an extension' }).click()
+  await expect(page.getByRole('heading', { name: 'Publish an extension', exact: true, level: 1 })).toBeVisible()
+  await page.locator('.docs-section').getByRole('link', { name: 'What an extension can\'t do' }).click()
+  await expect(page.locator('#limits')).toBeInViewport()
 })
 
 /** Scroll each screenshot into view (they load lazily) and check the one shown has really loaded. */
@@ -87,6 +109,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('heading', { name: guide.title, exact: true, level: 1 })).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       for (const section of guide.sections) await expect(page.locator(`#${section.id}`)).toBeAttached()
+      await expect(page.locator('.docs-code')).toHaveCount(guide.sections.reduce((n, s) => n + (s.code ? 1 : 0) + (s.flow?.steps.filter((step) => step.code).length ?? 0), 0))
       await expectFiguresLoaded(page, guide)
       // The other appearance's copies stay hidden, so they're never fetched.
       for (const img of await page.locator(`.docs-section img.docs-figure-${theme === 'dark' ? 'light' : 'dark'}`).all()) await expect(img).toBeHidden()
@@ -153,17 +176,31 @@ test('an unknown guide stays public, and sign-in links to the guides', async ({ 
 for (const width of [360, 720, 1440]) {
   test(`guides fit a ${width}px window without sideways scrolling`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
-    for (const path of ['/docs', '/docs/explore-the-docs']) {
+    for (const path of ['/docs', '/docs/explore-the-docs', '/docs/build-an-extension', '/docs/publish-an-extension']) {
       await page.goto(path)
       await expect(page.locator('h1')).toBeVisible()
       await expect(page.getByTestId('theme-toggle')).toBeInViewport()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      // Long lines of code wrap instead of running out of their block.
+      for (const code of await page.locator('.docs-code').all()) expect(await code.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     }
   })
 }
 
 test.describe('signed in', () => {
   test.use({ storageState: authFile() })
+
+  test('How to publish links to the publishing guide in a new tab', async ({ page }) => {
+    await page.goto('/')
+    await page.getByTestId('account').click()
+    await page.getByTestId('manage-extensions').click()
+    const dialog = page.getByTestId('extensions')
+    await dialog.getByText('How to publish').click()
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), dialog.getByRole('link', { name: 'Read the guide to publishing' }).click()])
+    await expect(tab).toHaveURL(/\/docs\/publish-an-extension$/)
+    await expect(tab.getByRole('heading', { name: 'Publish an extension', exact: true, level: 1 })).toBeVisible()
+    await expect(dialog).toBeVisible()
+  })
 
   test('the account menu links to the guides in a new tab', async ({ page }) => {
     await page.goto('/')

@@ -12,4 +12,4 @@ From the DoggyNote folder:
 pnpm extension:dev path/to/this/folder
 ```
 
-The full guide, including publishing: https://github.com/FoxHyena/DoggyNote/blob/main/docs/building-extensions.md
+The guides: https://notepad.dog/docs/build-an-extension, then https://notepad.dog/docs/publish-an-extension

@@ -2,6 +2,8 @@
 
 One command puts a new version live. An admin approves each extension once, not each version.
 
+This is the full reference. The guide on the site is https://notepad.dog/docs/publish-an-extension, from `apps/web/src/docs/content/publish-an-extension.json`. When something here changes, change it there too (except [Turning it on for a site](#turning-it-on-for-a-site), which is only here).
+
 Building one: [building-extensions.md](building-extensions.md).
 
 ## First time
@@ -21,7 +23,7 @@ Set `DOGGYNOTE_URL` to publish to another DoggyNote. To publish from CI or a hom
 
 ## What goes in `extension.json`
 
-- **`id`**: 2 to 40 small letters, digits or dashes. It belongs to whoever published it first, and can't change.
+- **`id`**: 2 to 40 small letters, digits or dashes, starting with a letter. It belongs to whoever published it first, and can't change.
 - **`name`** and **`height`** (60 to 800, 160 if left out). Changing them needs only a publish; cards already on a board keep the height they were added with.
 - **`main`**: where the code starts (`index.js` if left out). With everything it imports it can be 1 MB.
 

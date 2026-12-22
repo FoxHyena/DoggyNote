@@ -20,6 +20,7 @@
 .extension-version { max-width: 100%; margin-top: 8px; padding: 6px 8px; border: 1px solid var(--dn-border); border-radius: 8px; background: var(--dn-card); color: var(--dn-text); font: inherit; font-size: 13px; }
 .agents-setup { margin-top: 20px; }
 .agents-setup summary, .agents-changes summary { cursor: pointer; }
+.agents-setup a { color: var(--dn-accent); text-underline-offset: 3px; }
 .agents-setup pre { overflow: auto; font-size: 12px; }
 .agents-review { width: min(1100px, calc(100vw - 32px)); }
 .agents-review-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; }
