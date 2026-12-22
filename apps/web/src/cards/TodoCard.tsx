@@ -108,9 +108,9 @@ export function TodoCard(props: CardProps<'todo'>) {
   createEffect(on(() => [props.editing, shown().map(i => i.id).join(',')], invalidateMountedLayout))
   glide(() => list, () => shown().map((i) => i.id).join())
 
-  function toggle(item: TodoItem) {
-    // Ignore taps while the rows are still sliding into their new order.
-    if (!props.editing && Number(list?.dataset.glideUntil ?? 0) > Date.now()) return
+  function toggle(item: TodoItem, box?: HTMLInputElement) {
+    // Ignore taps while the rows are still sliding into their new order. The browser has already ticked the box.
+    if (!props.editing && Number(list?.dataset.glideUntil ?? 0) > Date.now()) { if (box) box.checked = item.done; return }
     const items = toggleItem(content().items, item.id, Date.now())
     const next = { ...content(), items }
     if (props.editing) setContent(next)
@@ -148,7 +148,7 @@ export function TodoCard(props: CardProps<'todo'>) {
                         disabled={props.readOnly || !!connectMode()}
                         checked={item.done}
                         aria-label={item.text || 'task'}
-                        onChange={() => toggle(item)}
+                        onChange={(e) => toggle(item, e.currentTarget)}
                       />
                       <span class="todo-text">
                         {item.text}

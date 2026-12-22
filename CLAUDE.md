@@ -23,6 +23,7 @@ packages/theme/  Colour tokens (light + dark), theme mode logic, dog-themed copy
 ```bash
 pnpm dev                              # web app on :5173
 pnpm test                             # vitest, all packages
+pnpm test:changed                     # unit tests, plus the browser tests your changes need; usually under 2 min
 pnpm test:e2e                         # Playwright, WebKit + Chromium
 pnpm --filter server dev              # Worker on :8787
 pnpm --filter desktop dev             # Tauri window against the dev server
@@ -37,11 +38,11 @@ pnpm extension:publish <folder>       # publish it (docs/publishing-extensions.m
 PERF_HEADED=1 pnpm --filter web exec playwright test perf --project=chromium   # GPU perf check
 ```
 
-e2e runs against the production build plus a real Worker on a fresh local D1, on ports of its own
-(web 5175, Worker 8788; `e2e/ports.ts`), so a dev or hand-started Worker on 8787 is never reused.
-Set `E2E_PORT_OFFSET=<n>` to shift every e2e port when another checkout is running its suite.
-CI runs WebKit and Chromium as parallel jobs. Tests share that
-server, so each test works on its own `freshBoard()`.
+e2e runs against the production build on real Workers, on ports of its own (from 5175; `e2e/ports.ts`), so a dev or
+hand-started Worker on 8787 is never reused. Each Playwright worker has a Worker and a fresh local D1 of its own:
+set `E2E_WORKERS=<n>`, never `--workers`. Set `E2E_PORT_OFFSET=<n>` to shift every e2e port when another checkout is
+running its suite. Tests in one worker share its database, so each test works on its own `freshBoard()`.
+[`docs/testing.md`](docs/testing.md) says which kind of test to write, what is covered where, and how to avoid flaky tests.
 
 ## Releases
 
@@ -67,11 +68,11 @@ The version is `0.<minor in version.json>.<run number>`; bump `minor` by hand fo
 
 ## Rules
 
-1. **Every feature gets an end-to-end test as it's built.** Add a Playwright spec in `apps/web/e2e/` that drives real input on WebKit and Chromium. Then check the feature by hand in the running app. A phase isn't done until the full e2e suite and the unit tests are green.
+1. **Every feature gets an end-to-end test as it's built.** Add a Playwright spec in `apps/web/e2e/` that drives real input on WebKit and Chromium. Test the path a person takes there, and every combination of a rule in a unit or server test. Use `pnpm test:changed` while working. Then check the feature by hand in the running app. A phase isn't done until the full e2e suite and the unit tests are green. A test that needs a retry is a bug in the test or the app: find out which, and never raise `retries` or loosen the check.
 2. **Colours come only from `@doggynote/theme`, through CSS variables (`var(--dn-*)`).** Never hard-code a hex value in a component.
    - Every new colour needs a light and a dark value.
    - Every new colour must pass `theme.test.ts`: text needs 4.5:1 contrast, the selection outline needs 3:1.
-3. **Performance is a feature.** The perf spec enforces it.
+3. **Performance is a feature.** On every PR, `render-rules.spec.ts` and `canvas.spec.ts` (low detail when zoomed out) check the rules below. The perf specs measure speed in a separate CI job that doesn't block merging.
    - Pan and zoom only change the transform on the world div.
    - Cards are positioned with `left`/`top`, never a per-card `transform`. A thousand transforms made the browser re-layerize every card on every frame (61 ms vs 9 ms).
    - Off-screen cards are not mounted.

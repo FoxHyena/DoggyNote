@@ -44,7 +44,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "frame-src": "https://doggynote-extensions.oreothehyena.workers.dev/x/ http://localhost:8787/api/extension-frames/ http://127.0.0.1:8787/api/x/",
         "img-src": "'self' data: blob: https: http:",
-        "connect-src": "'self' ipc: http://ipc.localhost https: wss: http://localhost:8787 ws://localhost:8787"
+        "connect-src": "'self' blob: ipc: http://ipc.localhost https: wss: http://localhost:8787 ws://localhost:8787"
       }
     }
   },
