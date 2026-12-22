@@ -5,7 +5,7 @@ import * as doc from '../state/doc.ts'
 import { API_BASE } from '../state/api.ts'
 import { camera, editingId, endEdit } from '../state/ui.ts'
 import { touch } from '../state/device.ts'
-import { claimFrame, clockOffset, extensionPage, isExtensionCard, isStopped, onRoomMessages, saves, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
+import { claimFrame, clockOffset, extensionPage, isStopped, onRoomMessages, runsPage, saves, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
 import { exporting } from '../state/export.ts'
 import { theme } from '../theme.ts'
 import { revealEditCaret } from '../canvas/Canvas.tsx'
@@ -33,17 +33,18 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
   const height = () => Math.max(60, Math.min(800, Number(content().height) || 160))
   const active = () => props.editing && !props.readOnly
   // The app can't see focus move from one frame to another, so no other page runs while one is in use.
-  const paused = createMemo(() => editingId() !== id && isExtensionCard(doc.getCard(editingId())))
+  const paused = createMemo(() => editingId() !== id && runsPage(doc.getCard(editingId())))
   const testPage = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(name())}${typeof content().query === 'string' ? `?${content().query}` : ''}`
   // A new version waits until this person has finished with the one they're using.
   const src = createMemo<string | null | undefined>((was) => { const now = extensionPage(name(), testPage()); return active() && was && now ? was : now })
   onCleanup(watchPublished())
-  const slot = claimFrame()
-  onCleanup(slot.release)
-  createEffect(() => { if (halted()) slot.release(); else if (active()) slot.now() })
+  // Only for a page that can run, so extensions that are off don't take places from the others.
+  const runs = createMemo(() => !!src() && !halted())
+  const slot = createMemo(() => { if (!runs()) return; const mine = claimFrame(); onCleanup(mine.release); return mine })
+  createEffect(() => { if (active()) slot()?.now() })
 
   return <div class="ext-card" data-testid="extension-card" style={{ height: `${height()}px` }}>
-    <Show when={slot.granted() && !props.lod && !halted() && !paused() && src()} fallback={<div class="ext-summary" data-testid="extension-summary">{summary()}<Show when={src() === null}><small>This extension isn’t running. An admin can turn it on.</small></Show></div>}>
+    <Show when={slot()?.granted() && !props.lod && !paused() && src()} fallback={<div class="ext-summary" data-testid="extension-summary">{summary()}<Show when={src() === null}><small>This extension isn’t running. An admin can turn it on.</small></Show></div>}>
       <Frame />
       {/* WebKit sends touches into a frame even when it's inert with pointer-events: none. */}
       <Show when={!active()}><div class="ext-cover" /></Show>

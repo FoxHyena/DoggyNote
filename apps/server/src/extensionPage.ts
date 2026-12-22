@@ -94,7 +94,8 @@ export const onKey = (id: string) => `extensions/${id}/on`
 /** `…/x/<id>/<hash>` is the page, `…/x/<id>/<hash>.js` its code. Nothing else in the bucket can be reached. */
 export async function serveExtension(bucket: Pick<R2Bucket, 'get' | 'head'>, url: URL): Promise<Response> {
   const gone = () => new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain' } })
-  const m = /\/x\/([a-z][a-z0-9-]{1,39})\/([0-9a-f]{64})(\.js)?$/.exec(url.pathname)
+  // The whole path: it goes into the page's own rules below, where anything extra could change them. (Test servers add /api.)
+  const m = /^(?:\/api)?\/x\/([a-z][a-z0-9-]{1,39})\/([0-9a-f]{64})(\.js)?$/.exec(url.pathname)
   if (!m) return gone()
   const [, id, hash, js] = m as unknown as [string, string, string, string | undefined]
   const safe = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }

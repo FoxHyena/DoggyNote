@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, test, type Page } from '@playwright/test'
-import { freshBoard, waitForSync } from './helpers.ts'
+import { clickEmpty, freshBoard, waitForSync } from './helpers.ts'
 import { seedCards } from './touch.ts'
 import { API_PORT } from './ports.ts'
 
@@ -142,6 +142,94 @@ test('a hostile published page can’t send anything out, under the site’s own
     expect(outside).toEqual([])
     expect(page.url()).toContain('#/b/')
   } finally { server.close(); proxy.close() }
+})
+
+/** Publish code without the command. Returns its id. */
+async function published(page: Page, approve: boolean, versions = [code('First'), code('Second')]) {
+  const id = `ext-${crypto.randomUUID().slice(0, 8)}`
+  const { token } = await (await page.request.post('/api/extension-key', { data: {} })).json() as { token: string }
+  for (const version of versions) expect((await page.request.post(`/api/extensions/${id}/versions`, { headers: { authorization: `Bearer ${token}` }, data: { name: id, code: version } })).status()).toBe(201)
+  if (approve) expect((await page.request.post(`/api/extensions/${id}/on`, { data: {} })).ok()).toBe(true)
+  return id
+}
+
+test('extensions that are off don’t keep others from running, and can’t be used', async ({ page }) => {
+  await page.addInitScript(() => { try { localStorage.setItem('doggynote.proto.extensionLimit', '1') } catch { /* the frame */ } })
+  await freshBoard(page)
+  const off = await published(page, false), on = await published(page, true)
+  await page.reload()
+  await seedCards(page, [
+    { type: 'extension', x: 40, y: 40, w: 320, content: { extension: off } },
+    { type: 'extension', x: 40, y: 260, w: 320, content: { extension: on } },
+  ] as never)
+  await expect(inside(page).getByRole('heading')).toHaveText('Second')
+  // Using it would stop the others, for a card with nothing in it.
+  await page.getByTestId('extension-card').first().dblclick()
+  await page.waitForTimeout(300)
+  await expect(inside(page).getByRole('heading')).toHaveText('Second')
+})
+
+test('a card says what it held while the list of extensions can’t be loaded', async ({ page }) => {
+  await freshBoard(page)
+  const id = await published(page, true)
+  await page.reload()
+  await seedCards(page, [{ type: 'extension', x: 40, y: 40, w: 320, content: { extension: id, summary: 'Three bones left' } }] as never)
+  await expect(inside(page).getByRole('heading')).toHaveText('Second')
+  await page.route('**/api/extensions', (route) => route.abort())
+  await page.reload()
+  await expect(page.getByTestId('extension-summary')).toHaveText('Three bones left')
+  await page.unroute('**/api/extensions')
+  await comeBack(page)
+  await expect(inside(page).getByRole('heading')).toHaveText('Second')
+})
+
+test('the list shows what just changed, or what it still is if that failed', async ({ page }) => {
+  await freshBoard(page)
+  const id = await published(page, false)
+  await page.reload()
+  await openExtensions(page)
+  const row = page.getByTestId(`extension-${id}`)
+  await expect(row).toContainText('Waiting for your approval')
+  // A check that began before the approval answers after it.
+  let release!: () => void, held = 0
+  const gate = new Promise<void>((done) => { release = done })
+  await page.route('**/api/extensions', async (route) => { const response = await route.fetch(); if (!held++) await gate; await route.fulfill({ response }) })
+  await comeBack(page)
+  await expect.poll(() => held).toBe(1)
+  await row.getByRole('button', { name: 'Approve' }).click()
+  await page.waitForTimeout(300)
+  release()
+  await expect(row).toContainText('Version 2 is live')
+  await page.waitForTimeout(300)
+  await expect(row).toContainText('Version 2 is live')
+  await page.route(`**/api/extensions/${id}/live`, (route) => route.fulfill({ status: 500, json: { error: 'It broke' } }))
+  await row.getByRole('combobox').selectOption('1')
+  await expect(page.getByRole('alert')).toContainText('It broke')
+  await expect(row.getByRole('combobox')).toHaveValue('2')
+})
+
+test('a new version waiting its turn doesn’t cut off what leaving a field saves', async ({ page }) => {
+  await freshBoard(page)
+  const field = (version: string) => `const title = document.createElement('h1'), name = document.createElement('input')
+    title.textContent = '${version}'; name.setAttribute('aria-label', 'Name')
+    name.onchange = () => dn.set({ name: name.value })
+    dn.on = () => { if (document.activeElement !== name) name.value = dn.data.name ?? '' }
+    document.getElementById('app').append(title, name)`
+  const id = await published(page, true, [field('First'), field('Second')])
+  const live = (version: number) => page.request.post(`/api/extensions/${id}/live`, { data: { version } })
+  expect((await live(1)).ok()).toBe(true)
+  await page.reload()
+  await seedCards(page, [{ type: 'extension', x: 40, y: 40, w: 320, content: { extension: id } }] as never)
+  await expect(inside(page).getByRole('heading')).toHaveText('First')
+  await page.getByTestId('extension-card').dblclick()
+  await inside(page).getByLabel('Name').fill('Rex')
+  expect((await live(2)).ok()).toBe(true)
+  const checked = page.waitForResponse((r) => r.url().endsWith('/api/extensions'))
+  await comeBack(page)
+  await checked
+  await clickEmpty(page)
+  await expect(inside(page).getByRole('heading')).toHaveText('Second')
+  await expect(inside(page).getByLabel('Name')).toHaveValue('Rex')
 })
 
 test('the publish command says what went wrong', async () => {
