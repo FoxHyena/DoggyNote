@@ -34,7 +34,9 @@ jobs:
     name: End-to-end (${{ matrix.name }})
     runs-on: ubuntu-latest
     # The image has the browsers and their system packages. Keep its version equal to @playwright/test's.
-    container: mcr.microsoft.com/playwright:v1.64.0-noble
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host # Chromium runs out of shared memory in a default container.
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -109,7 +111,9 @@ jobs:
   perf:
     name: Perf budget (informational)
     runs-on: ubuntu-latest
-    container: mcr.microsoft.com/playwright:v1.64.0-noble
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
     timeout-minutes: 20
     # Shared runners are noisy; this reports numbers but never blocks a merge.
     continue-on-error: true

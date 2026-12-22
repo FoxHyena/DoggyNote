@@ -110,7 +110,7 @@ test('a table with wrong-typed rows, columns and cells still draws and zooms out
   })
   const errors: string[] = []
   // WebKit reports a sync request cut off by the reload below as a page error with this wording. It isn't one.
-  page.on('pageerror', (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message) })
+  page.on('pageerror', (e) => { if (!/\/api\/\S+ due to access control checks/.test(e.message)) errors.push(e.message) })
   // Set once the new page is in, so a last pull from the old one can't use it up.
   page.once('framenavigated', () => { fromStart = true })
   await page.reload()
