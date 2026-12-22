@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { Card, Obj } from '@doggynote/core'
+import { noteDocument, type Card, type Obj } from '@doggynote/core'
 import * as doc from './doc.ts'
 
 const stored = vi.hoisted(() => ({ objects: new Map<string, unknown>(), outbox: new Map<string, unknown>() }))
@@ -73,4 +73,19 @@ it("redone after the server's deleted copy arrived: the note can be edited witho
   expect(doc.canWriteObject(doc.get('n'))).toBe(true)
   // The server owns noteState and refuses a change that carries it.
   expect(queued()).not.toHaveProperty('noteState')
+})
+
+it('a restore queued by an earlier version, whose note lost its shared text, keeps the queued words', async () => {
+  doc.commit([doc.createChange(note)])
+  doc.undo()
+  doc.ackOutbox(structuredClone(doc.pendingOutbox()))
+  doc.redo()
+  const restore = structuredClone(queued())
+  await doc.resetLocal()
+  await open([board, { ...note, purged: false } as Obj], [['n', restore]])
+  doc.receiveRemote([{ ...note, content: { md: 'Older words' }, purged: true } as unknown as Obj])
+  expect(doc.getCard('n')).toMatchObject({ purged: false, content: { md: 'Walkies' } })
+  // Typing adds to the queued words instead of replacing them.
+  doc.noteDoc('n').getText('markdown').insert(7, ' at noon')
+  expect(noteDocument(queued()!.noteUpdate as string).getText('markdown').toString()).toBe('Walkies at noon')
 })

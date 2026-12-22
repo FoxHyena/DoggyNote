@@ -670,10 +670,12 @@ export function receiveRemote(rows: Obj[]) {
         else Y.applyUpdate(document, decodeUpdate(row.noteState), REMOTE_ORIGIN)
         row.content = { md: document.getText('markdown').toString() }
         row.noteState = noteState(document)
-      } else if (!row.noteState && (outbox.get(row.id) as { noteRestore?: boolean } | undefined)?.noteRestore && state.objs[row.id]) {
+      } else if (!row.noteState && !(row as { hidden?: boolean }).hidden && (outbox.get(row.id) as { noteRestore?: boolean } | undefined)?.noteRestore && state.objs[row.id]) {
         // The server's copy of a note this device is bringing back: still deleted, so it has no shared
         // text. Keep ours, or the note can't be edited until the restore has been saved and read back.
-        const document = noteDoc(row.id)
+        const document = noteDoc(row.id), queued = outbox.get(row.id)?.noteUpdate
+        // After a reload the queue can be the only place that still has the words.
+        if (queued) Y.applyUpdate(document, decodeUpdate(queued), REMOTE_ORIGIN)
         Object.assign(row, { content: { md: document.getText('markdown').toString() }, noteState: noteState(document) })
       }
       // Someone else's private object (e.g. moved into their Toy box): the server
