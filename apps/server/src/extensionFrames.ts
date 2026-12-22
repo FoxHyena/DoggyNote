@@ -16,7 +16,7 @@ export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 
 /**
  * What a starter kit would provide.
  *  - dn.set({ name: value }, summary): save values. Each is kept and shared on its own, so save together
- *    (as one value) whatever must change together. null removes one.
+ *    (as one value) whatever must change together. null or undefined removes one.
  *  - dn.broadcast(message): tell everyone else with this card open, now. Never saved. dn.onMessage gets theirs.
  *  - dn.now(): the time, the same for everyone.
  * It also does the handshake, theme colours, Escape, pinch, and where the focused field is.
@@ -24,13 +24,18 @@ export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 
 const BRIDGE = `
 // Sent before the card has answered: kept until it does.
 const early = []
+// What this page set and the card hasn't confirmed yet. Shown over whatever arrives meanwhile, or quick presses would be counted from an old value.
+const own = new Map()
+let sets = 0
+const put = (k, v) => { if (v === null) delete dn.data[k]; else dn.data[k] = v }
 const dn = {
   data: {}, active: false, clock: 0, on: () => {}, onMessage: () => {}, send: (m) => { early.push(m) },
   now: () => Date.now() + dn.clock,
   set(values, summary) {
-    for (const [k, v] of Object.entries(values)) { if (v == null) delete dn.data[k]; else dn.data[k] = v }
+    const data = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v ?? null])), n = ++sets
+    dn.send({ type: 'set', data, summary, n })
+    for (const [k, v] of Object.entries(data)) { own.set(k, { n, v }); put(k, v) }
     dn.on()
-    dn.send({ type: 'set', data: values, summary })
   },
   broadcast: (data) => dn.send({ type: 'live', data }),
 }
@@ -43,7 +48,10 @@ addEventListener('message', (e) => {
     if ('live' in m) return dn.onMessage(m.live, m.from)
     if ('clock' in m) dn.clock = m.clock
     if (m.theme) for (const [k, v] of Object.entries(m.theme)) document.documentElement.style.setProperty('--' + k, v)
-    if ('data' in m) dn.data = m.data
+    if ('data' in m) {
+      dn.data = m.data
+      for (const [k, { n, v }] of own) { if (n <= (m.seen ?? Infinity)) own.delete(k); else put(k, v) }
+    }
     if ('active' in m) dn.active = m.active
     dn.on()
   }

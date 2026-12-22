@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { MOD, freshBoard, postSync, waitForSync } from './helpers.ts'
+import { MOD, clickEmpty, freshBoard, postSync, waitForSync } from './helpers.ts'
 import { seedCards } from './touch.ts'
 
 // Prototype: several people using one extension at the same time (docs/extensions-prototype.md).
@@ -190,4 +190,70 @@ test('a page that saves in a loop is slowed down, and its last value is kept', a
   await page.reload()
   await live(page)
   await expect(frame(page).locator('#n')).toHaveText('400')
+})
+
+/** One card in use, on a board of its own. */
+async function alone(page: Page) {
+  await page.addInitScript(switchOn)
+  await freshBoard(page)
+  await seedCards(page, [{ type: 'extension', x: 40, y: 40, w: 320, content: { extension: 'counter' } }] as never)
+  await live(page)
+}
+const values = (page: Page) => inside(page).evaluate(() => dn.data)
+
+test('every press counts when they come faster than saves', async ({ page }) => {
+  await alone(page)
+  await use(page)
+  await inside(page).evaluate(async () => { for (let i = 0; i < 150; i++) { dn.set({ count: ((dn.data.count as number) ?? 0) + 1 }); await new Promise((r) => setTimeout(r, 4)) } })
+  await expect.poll(() => values(page)).toEqual({ count: 150 })
+  await page.keyboard.press('Escape')
+  await waitForSync(page)
+  await page.reload()
+  await live(page)
+  await expect(frame(page).locator('#n')).toHaveText('150')
+})
+
+test('a page only being watched never shows a value that wasn’t saved', async ({ page }) => {
+  await alone(page)
+  await inside(page).evaluate(() => dn.set({ count: 9 }))
+  await page.waitForTimeout(300)
+  expect(await values(page)).toEqual({})
+  await expect(frame(page).locator('#n')).toHaveText('0')
+})
+
+test('a refused save leaves the ones before it, and undefined removes a value like null', async ({ page }) => {
+  await alone(page)
+  await use(page)
+  // The second waits its turn to be saved while the third is refused.
+  await inside(page).evaluate(async () => {
+    dn.set({ first: 1 })
+    await new Promise((r) => setTimeout(r, 60))
+    dn.set({ second: 2 })
+    dn.set({ big: 'x'.repeat(40_000) })
+    await new Promise((r) => setTimeout(r, 60))
+    Object.assign(window, { seen: { ...dn.data } })
+  })
+  expect(await inside(page).evaluate(() => (window as unknown as { seen: object }).seen)).toEqual({ first: 1, second: 2 })
+  await inside(page).evaluate(() => dn.set({ first: undefined }))
+  await page.keyboard.press('Escape')
+  await waitForSync(page)
+  await page.reload()
+  await live(page)
+  expect(await values(page)).toEqual({ second: 2 })
+})
+
+test('a session is one undo step even when leaving saves something new', async ({ page }) => {
+  await alone(page)
+  await inside(page).evaluate(() => {
+    const field = document.getElementById('name') as HTMLInputElement
+    field.oninput = null
+    field.onchange = () => dn.set({ name: field.value })
+  })
+  await use(page)
+  await frame(page).getByRole('button', { name: 'Add one' }).click()
+  await frame(page).getByLabel('Name').fill('Rex')
+  await clickEmpty(page)
+  await expect.poll(() => values(page)).toEqual({ count: 1, name: 'Rex' })
+  await page.keyboard.press(`${MOD}+z`)
+  await expect.poll(() => values(page)).toEqual({})
 })
