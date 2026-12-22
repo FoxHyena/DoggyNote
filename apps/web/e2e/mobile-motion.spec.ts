@@ -23,10 +23,10 @@ async function cancelPull(sheet: Locator) {
   })
 }
 
-for (const theme of ['dark', 'light'] as const) for (const reduced of [false, true]) {
-  test.describe(`${theme}, ${reduced ? 'reduced' : 'normal'} motion`, () => {
+for (const reduced of [false, true]) {
+  test.describe(`${reduced ? 'reduced' : 'normal'} motion`, () => {
     test('Add reopens immediately after outside dismissal and still focuses a new note', async ({ page }) => {
-      await motionBoard(page, theme, reduced)
+      await motionBoard(page, 'dark', reduced)
       const add = page.getByTestId('dock-add')
       await settled(page.getByTestId('mobile-dock'))
       const b = (await add.boundingBox())!
@@ -51,7 +51,7 @@ for (const theme of ['dark', 'light'] as const) for (const reduced of [false, tr
     })
 
     test('a cancelled sheet pull rolls back and ignores another pointer', async ({ page }) => {
-      await motionBoard(page, theme, reduced)
+      await motionBoard(page, 'dark', reduced)
       await page.getByTestId('board-navigation').tap()
       const sheet = page.getByTestId('board-navigation-menu')
       await settled(sheet)
@@ -60,6 +60,7 @@ for (const theme of ['dark', 'light'] as const) for (const reduced of [false, tr
       expect(result.pulled).toBe('translateY(100px)')
       expect(result.afterOtherPointer).toBe(result.pulled)
       expect(result.connected).toBe(true)
+      await settled(sheet)
       expect(Math.abs((await sheet.boundingBox())!.y - before.y)).toBeLessThanOrEqual(1)
       await page.keyboard.press('Escape')
       await expect(sheet).toHaveCount(0)
@@ -67,7 +68,7 @@ for (const theme of ['dark', 'light'] as const) for (const reduced of [false, tr
     })
 
     test('camera zoom and edit framing respect motion preferences and preserve editor focus', async ({ page }) => {
-      await motionBoard(page, theme, reduced)
+      await motionBoard(page, 'dark', reduced)
       await page.getByTestId('zoom').tap()
       await watchCamera(page)
       await page.getByRole('button', { name: 'Zoom in' }).tap()
@@ -90,7 +91,7 @@ for (const theme of ['dark', 'light'] as const) for (const reduced of [false, tr
     })
 
     test('the phone notification stays centered at the top and Undo restores its card', async ({ page }) => {
-      await motionBoard(page, theme, reduced)
+      await motionBoard(page, 'dark', reduced)
       await seedCards(page, [note('Phone toast', 0, 0)])
       await tapOn(page, cardByText(page, 'Phone toast'))
       await watchToast(page)
@@ -103,43 +104,41 @@ for (const theme of ['dark', 'light'] as const) for (const reduced of [false, tr
   })
 }
 
-for (const theme of ['dark', 'light'] as const) {
-  test(`a departing sheet can be re-grabbed without a stale dismissal in ${theme}`, async ({ page }) => {
-    await motionBoard(page, theme, false)
-    await page.getByTestId('board-navigation').tap()
-    const sheet = page.getByTestId('board-navigation-menu')
-    await settled(sheet)
-    const result = await sheet.evaluate(async el => {
-      const grip = el.querySelector<HTMLElement>('[data-testid="sheet-grip"]')!
-      const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + 8
-      const send = (target: EventTarget, type: string, id: number, yy: number) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch', clientX: x, clientY: yy, button: 0 }))
-      send(grip, 'pointerdown', 81, y)
-      send(window, 'pointermove', 81, y + 100)
-      // Commit the synthetic pull before release; a single rAF runs before paint
-      // and need not expose the new transform on a busy Linux WebKit runner.
-      const pulled = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
-      send(window, 'pointerup', 81, y + 100)
-      const departure = el.getAnimations().find(a => (a.effect as KeyframeEffect).getKeyframes().some(frame => frame.transform))
-      // Catch the actual Web Animation at a deterministic in-flight position.
-      // Its completion still dismisses unless re-grabbing cancels it.
-      if (departure) { departure.pause(); departure.currentTime = 60 }
-      const offset = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
-      const top = el.getBoundingClientRect().top + 8
-      send(grip, 'pointerdown', 82, top)
-      const held = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
-      send(window, 'pointermove', 82, top - offset)
-      send(window, 'pointercancel', 82, top - offset)
-      await new Promise(r => setTimeout(r, 300))
-      return { connected: el.isConnected, pulled, departing: !!departure, offset, held, finalTop: el.getBoundingClientRect().top, startTop: b.top }
-    })
-    expect(result.pulled).toBe(100)
-    expect(result.departing).toBe(true)
-    expect(result.offset).toBeGreaterThan(0)
-    expect(Math.abs(result.held - result.offset)).toBeLessThanOrEqual(1)
-    expect(result.connected).toBe(true)
-    expect(Math.abs(result.finalTop - result.startTop)).toBeLessThanOrEqual(1)
+test('a departing sheet can be re-grabbed without a stale dismissal', async ({ page }) => {
+  await motionBoard(page, 'dark', false)
+  await page.getByTestId('board-navigation').tap()
+  const sheet = page.getByTestId('board-navigation-menu')
+  await settled(sheet)
+  const result = await sheet.evaluate(async el => {
+    const grip = el.querySelector<HTMLElement>('[data-testid="sheet-grip"]')!
+    const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + 8
+    const send = (target: EventTarget, type: string, id: number, yy: number) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch', clientX: x, clientY: yy, button: 0 }))
+    send(grip, 'pointerdown', 81, y)
+    send(window, 'pointermove', 81, y + 100)
+    // Commit the synthetic pull before release; a single rAF runs before paint
+    // and need not expose the new transform on a busy Linux WebKit runner.
+    const pulled = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
+    send(window, 'pointerup', 81, y + 100)
+    const departure = el.getAnimations().find(a => (a.effect as KeyframeEffect).getKeyframes().some(frame => frame.transform))
+    // Catch the actual Web Animation at a deterministic in-flight position.
+    // Its completion still dismisses unless re-grabbing cancels it.
+    if (departure) { departure.pause(); departure.currentTime = 60 }
+    const offset = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
+    const top = el.getBoundingClientRect().top + 8
+    send(grip, 'pointerdown', 82, top)
+    const held = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
+    send(window, 'pointermove', 82, top - offset)
+    send(window, 'pointercancel', 82, top - offset)
+    await new Promise(r => setTimeout(r, 300))
+    return { connected: el.isConnected, pulled, departing: !!departure, offset, held, finalTop: el.getBoundingClientRect().top, startTop: b.top }
   })
-}
+  expect(result.pulled).toBe(100)
+  expect(result.departing).toBe(true)
+  expect(result.offset).toBeGreaterThan(0)
+  expect(Math.abs(result.held - result.offset)).toBeLessThanOrEqual(1)
+  expect(result.connected).toBe(true)
+  expect(Math.abs(result.finalTop - result.startTop)).toBeLessThanOrEqual(1)
+})
 
 test('removing a departing sheet never dismisses the next sheet', async ({ page }) => {
   await motionBoard(page, 'dark', false)

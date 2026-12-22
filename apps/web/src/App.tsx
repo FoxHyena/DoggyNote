@@ -4,7 +4,7 @@ import { openChatFromLocation, startChatRuntime } from './state/chats.ts'
 import { StickerTray } from './ui/StickerTray.tsx'
 import { Collaborators } from './ui/Collaboration.tsx'
 import { StickerControls } from './ui/StickerControls.tsx'
-import { Match, Show, Switch, createSignal, onCleanup, onMount } from 'solid-js'
+import { Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js'
 import { COPY } from '@doggynote/theme'
 import * as doc from './state/doc.ts'
 import { createTheme } from './theme.ts'
@@ -41,6 +41,7 @@ import { captureLaunch, takeLaunch } from './state/launch.ts'
 import { addText } from './canvas/paste.ts'
 import { showToast } from './state/toast.ts'
 import { startUpdateChecks } from './state/updates.ts'
+import { startPush } from './state/push.ts'
 import { paletteOpen, setPaletteOpen } from './state/ui.ts'
 import { Icon } from './ui/icons.tsx'
 import { Signup } from './ui/Signup.tsx'
@@ -85,6 +86,15 @@ function EditorApp() {
   const [signedOut, setSignedOut] = createSignal(false)
   let booted = false
 
+  // A board made or shared since the last sync isn't here yet: fetch before calling it unavailable.
+  const [fetchingBoard, setFetchingBoard] = createSignal<Id | null>(null)
+  createEffect(on(boardId, (id) => {
+    if (!booted || (doc.getBoard(id) && canReadBoard(id)) || isPreviewBoard(id)) return setFetchingBoard(null)
+    setFetchingBoard(id)
+    // Queued uploads are part of a sync, so don't wait for all of it.
+    void Promise.race([syncNow(), new Promise((done) => setTimeout(done, 10_000))]).finally(() => setFetchingBoard((now) => (now === id ? null : now)))
+  }, { defer: true }))
+
   async function boot() {
     setPhase('booting')
     if (!booted) {
@@ -121,6 +131,8 @@ function EditorApp() {
     setSignedOut(false)
     setPhase('ready')
     startUpdateChecks()
+    // After every sign-in, not only the first: a device's notifications belong to the session just made.
+    void startPush().catch(() => {})
   }
 
   onMount(async () => {
@@ -201,7 +213,7 @@ function EditorApp() {
           />
           <Show when={editable() && !phone()}><Toolbar /></Show>
           <main class="stage">
-            <Show when={(canReadBoard(boardId()) || isPreviewBoard(boardId())) && doc.getBoard(boardId())} fallback={<div class="gone"><h1>This board is unavailable</h1><p>Your access may have changed. Your other boards are still available.</p><button class="primary-btn" onClick={() => openBoard(homeBoardId())}>My Doghouse</button></div>}>
+            <Show when={(canReadBoard(boardId()) || isPreviewBoard(boardId())) && doc.getBoard(boardId())} fallback={<Show when={fetchingBoard() !== boardId()} fallback={<div class="gone" role="status"><p>{COPY.loading}</p></div>}><div class="gone"><h1>This board is unavailable</h1><p>Your access may have changed. Your other boards are still available.</p><button class="primary-btn" onClick={() => openBoard(homeBoardId())}>My Doghouse</button></div></Show>}>
               <Canvas readOnly={!editable()} />
             </Show>
             <Show when={editable()}><SmartCardPicker /><SelectionBar /><StickerTray /><StickerControls /><Show when={phone()}><MobileStickerButton /></Show><ConnectBanner /><TrashPanel /></Show>

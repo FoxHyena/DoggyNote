@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { clickEmpty, freshBoard, waitForSync } from './helpers.ts'
+import { clickEmpty, freshBoard, waitForSync, shareLoaded } from './helpers.ts'
 import { MOD, activeCell, cell, checkOf, columnGrip, grid, input, openEditing, ratingOf, seedTyped, table, type TypedColumn, type TypedRow } from './tables.ts'
 
 // Column types: how each one is drawn, typed into, ticked, picked and rated. The
@@ -409,6 +409,7 @@ test('each box is named by its column and its row\'s first cell, and its state i
   // The read-only viewer has the same names.
   await page.getByTestId('share').click()
   const panel = page.getByTestId('share-panel')
+  await shareLoaded(page)
   await panel.getByTestId('create-share').click()
   const url = await panel.getByTestId('share-url').first().inputValue()
   const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
@@ -432,6 +433,7 @@ test('a read-only viewer draws every type and nothing in it can be changed', asy
   await seedTyped(page, COLS, ROWS)
   await page.getByTestId('share').click()
   const panel = page.getByTestId('share-panel')
+  await shareLoaded(page)
   await panel.getByTestId('create-share').click()
   const url = await panel.getByTestId('share-url').first().inputValue()
   const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })

@@ -168,7 +168,12 @@ async function typedTable(page: import('@playwright/test').Page, cols = TYPED, r
 const centerOf = async (loc: import('@playwright/test').Locator) => { const b = (await loc.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
 /** Select the table, then tap a cell's left edge again to edit it, clear of any tick or paws. */
 async function editCell(page: import('@playwright/test').Page, row: number, col: number) {
-  await tapOn(page, cell(page, row, col), { x: 6, y: 10 })
+  // The first tap selects the table and the second edits. A table that is already selected needs only one:
+  // a second tap would land on the cell while its editor opens.
+  if (!/ (selected|editing)/.test((await table(page).getAttribute('class'))!)) {
+    await tapOn(page, cell(page, row, col), { x: 6, y: 10 })
+    await expect(table(page)).toHaveClass(/selected/)
+  }
   await tapOn(page, cell(page, row, col), { x: 6, y: 10 })
   await expect(table(page)).toHaveClass(/editing/)
   await page.waitForTimeout(400)

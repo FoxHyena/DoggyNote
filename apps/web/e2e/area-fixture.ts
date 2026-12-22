@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { freshBoard, postSync } from './helpers.ts'
+import { setCamera } from './touch.ts'
 export async function areaFixture(page: Page) {
   const prefix=crypto.randomUUID().slice(0,8)
   await freshBoard(page,`Canvas planning ${prefix}`)
@@ -19,8 +20,7 @@ export async function areaFixture(page: Page) {
   ]
   const response=await postSync(page.request,{data:{changes:objects.map(o=>({id:o.id,patch:o}))}})
   expect(response.ok(),await response.text()).toBe(true)
-  await page.evaluate(id=>localStorage.setItem(`doggynote.cam.${id}`,JSON.stringify({x:0,y:0,zoom:1})),board)
-  await page.reload()
+  await setCamera(page,{x:0,y:0,zoom:1})
   const element=(id:string)=>page.locator(`[data-card-id="${id}"]`)
   await expect(element(area)).toBeVisible()
   return {searchText:`Build the sensor prototype · ${prefix}`,id,board,area,col,child,note,out,second,element}

@@ -4,6 +4,7 @@ import * as doc from './doc.ts'
 import { boardId, editingId, endEdit, select, selection, viewport } from './ui.ts'
 import { animateCamera } from '../canvas/Canvas.tsx'
 import { cardEl, rectOf } from '../canvas/layout.ts'
+import { foldsWatched, toggleDoneExpanded } from './todos.ts'
 
 // View-only exploration is local to this session and never enters the outbox.
 const [viewOverrides, setViewOverrides] = createSignal<ReadonlyMap<Id, boolean>>(new Map())
@@ -17,10 +18,15 @@ export function hiddenByColumn(id: Id): boolean {
   const area = itemArea(item, doc.get)
   if (area && isAlive(area) && columnCollapsed(area)) return true
   const col = item.kind === 'card' && item.columnId ? doc.getCard(item.columnId) : undefined
-  return !!col && col.boardId === item.boardId && columnCollapsed(col)
+  return !!col && col.boardId === item.boardId && (columnCollapsed(col) || foldsWatched(item as Card))
 }
 
-export const connectionEndpoint = (id: Id) => areaVisibleEndpoint(id, doc.get, columnCollapsed)
+/** A folded watched card's lines lead to its column, as a collapsed column's do. */
+export function connectionEndpoint(id: Id): Id | null {
+  const end = areaVisibleEndpoint(id, doc.get, columnCollapsed)
+  const c = end === id ? doc.getCard(id) : undefined
+  return c?.columnId && foldsWatched(c) ? c.columnId : end
+}
 
 export function setColumnCollapsed(id: Id, collapsed: boolean, viewOnly = false) {
   const c = doc.getCard(id)
@@ -46,6 +52,7 @@ export function revealCard(id: Id) {
   const area = itemArea(c, doc.get)
   if (area && isAlive(area) && columnCollapsed(area)) setColumnCollapsed(area.id, false)
   if (c.columnId && columnCollapsed(doc.getCard(c.columnId))) setColumnCollapsed(c.columnId, false)
+  if (c.columnId && foldsWatched(c)) toggleDoneExpanded(c.columnId)
   select([id])
   // The board camera effect and column DOM must settle first.
   requestAnimationFrame(() => requestAnimationFrame(() => {

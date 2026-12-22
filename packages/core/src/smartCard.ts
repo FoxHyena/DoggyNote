@@ -34,9 +34,29 @@ export function conventionId(url: string): string | null {
   } catch { return null }
 }
 
+/** The edition's name, or its id spaced out when cons.fyi hasn't answered. */
+export const editionTitle = (id: string, edition?: ConventionEdition | null) => edition?.name ?? id.replaceAll('-', ' ')
+const snapshot = (edition?: ConventionEdition, checkedAt?: number) =>
+  edition ? { edition, ...(typeof checkedAt === 'number' && Number.isFinite(checkedAt) && { checkedAt }) } : {}
+
 export function conventionContent(id: string, edition?: ConventionEdition, checkedAt?: number): CardContent['link'] {
-  return { url: `https://cons.fyi/${id}`, siteName: 'cons.fyi', title: edition?.name ?? id.replaceAll('-', ' '),
-    status: 'ok', ...(edition && { edition, ...(typeof checkedAt === 'number' && Number.isFinite(checkedAt) && { checkedAt }) }) }
+  return { url: `https://cons.fyi/${id}`, siteName: 'cons.fyi', title: editionTitle(id, edition), status: 'ok', ...snapshot(edition, checkedAt) }
+}
+
+/** A convention board's tile: the board, its cons.fyi page and the last details seen there. */
+export function conventionBoardContent(boardId: string, id: string, edition?: ConventionEdition, checkedAt?: number): CardContent['board'] {
+  return { boardId, conventionUrl: `https://cons.fyi/${id}`, ...snapshot(edition, checkedAt) }
+}
+
+/** The convention a board tile stands for, if any. Synced content is untrusted: anything malformed reads as none. */
+export function boardConvention(content: unknown): { id: string; url: string; edition: ConventionEdition | null; checkedAt?: number } | null {
+  if (!content || typeof content !== 'object') return null
+  const c = content as Record<string, unknown>
+  const id = typeof c.conventionUrl === 'string' ? conventionId(c.conventionUrl) : null
+  if (!id) return null
+  const edition = readEdition(c.edition)
+  return { id, url: `https://cons.fyi/${id}`, edition: edition?.id === id ? edition : null,
+    ...(edition?.id === id && typeof c.checkedAt === 'number' && Number.isFinite(c.checkedAt) && { checkedAt: c.checkedAt }) }
 }
 
 function movieCardFromUrl(url: string) {
@@ -53,7 +73,11 @@ function conventionCardFromUrl(url: string) {
   return id ? { type: 'link' as const, content: conventionContent(id) } : null
 }
 
-/** The chooser, board paste and Inbox capture all use the same source definitions. */
+/**
+ * Pasted links and Inbox capture use the same source definitions. In an Inbox a convention
+ * stays this link card; on a board the chooser and paste make it a board of its own
+ * (`conventionBoardContent`), since a board made inside an Inbox can't be moved out of it.
+ */
 export const smartSources = [
   { id: 'movie', name: 'Movies & TV', fromUrl: movieCardFromUrl },
   { id: 'convention', name: 'Conventions', fromUrl: conventionCardFromUrl },

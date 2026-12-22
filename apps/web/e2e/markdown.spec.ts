@@ -187,22 +187,26 @@ test('a ticked task stays readable (4.5:1) on plain and coloured notes, in both 
   await expect(page.locator('li.task.done')).toHaveCount(4)
   for (const theme of ['dark', 'light']) {
     await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme)
-    const ratios = await page.locator('li.task.done > p').evaluateAll((els) => els.map((p) => {
-      const rgb = (c: string) => c.match(/[\d.]+/g)!.map(Number)
-      const lum = (c: number[]) => {
-        const [r, g, b] = c.slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-      }
-      const card = p.closest('.card')!
-      let opacity = 1
-      for (let e: Element | null = p; e && e !== card; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity)
-      const fg = rgb(getComputedStyle(p).color)
-      const bg = rgb(getComputedStyle(card).backgroundColor)
-      const a = opacity * (fg[3] ?? 1)
-      const [hi, lo] = [lum(fg.map((v, i) => v * a + bg[i] * (1 - a))), lum(bg)].sort((x, y) => y - x)
-      return (hi + 0.05) / (lo + 0.05)
-    }))
-    for (const r of ratios) expect(r, theme).toBeGreaterThanOrEqual(4.5)
+    // A note that redraws while it is measured hands back removed elements, which have no colours. Measure again.
+    await expect(async () => {
+      const ratios = await page.locator('li.task.done > p').evaluateAll((els) => els.map((p) => {
+        const rgb = (c: string) => c.match(/[\d.]+/g)!.map(Number)
+        const lum = (c: number[]) => {
+          const [r, g, b] = c.slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        const card = p.closest('.card')!
+        let opacity = 1
+        for (let e: Element | null = p; e && e !== card; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity)
+        const fg = rgb(getComputedStyle(p).color)
+        const bg = rgb(getComputedStyle(card).backgroundColor)
+        const a = opacity * (fg[3] ?? 1)
+        const [hi, lo] = [lum(fg.map((v, i) => v * a + bg[i] * (1 - a))), lum(bg)].sort((x, y) => y - x)
+        return (hi + 0.05) / (lo + 0.05)
+      }))
+      expect(ratios).toHaveLength(4)
+      for (const r of ratios) expect(r, theme).toBeGreaterThanOrEqual(4.5)
+    }).toPass({ timeout: 5000 })
   }
 })
 

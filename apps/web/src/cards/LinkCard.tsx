@@ -1,5 +1,5 @@
 import { Show, createSignal, onMount } from 'solid-js'
-import { refreshConvention } from '../state/conventions.ts'
+import { refreshConvention, refreshingConvention } from '../state/conventions.ts'
 import { conventionContent, conventionId, readEdition, safeHref, type Card } from '@doggynote/core'
 import { COPY } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
@@ -74,18 +74,9 @@ function LinkImage(props: { url: string }) {
 export function LinkCard(props: CardProps<'link'>) {
   const c = () => props.card.content
   const edition = () => { const e = readEdition(c().edition); return e?.id === conventionId(c().url) ? e : null }
-  const [status, setStatus] = createSignal('')
-  const [detailsAvailable, setDetailsAvailable] = createSignal(true)
-  const [refreshing, setRefreshing] = createSignal(false)
-  async function refresh() {
-    setRefreshing(true)
-    try { setStatus(await refreshConvention(props.card.id) ? '' : 'Saved as a source link.') }
-    catch { setStatus('Refresh unavailable. Try again later.') }
-    finally { setRefreshing(false) }
-  }
   onMount(() => {
     if (props.readOnly || !c().url) return
-    if (conventionId(c().url)) { if (!edition()) void refreshConvention(props.card.id).then(setDetailsAvailable).catch(() => {}); return }
+    if (conventionId(c().url)) { if (!edition()) void refreshConvention(props.card.id).catch(() => {}); return }
     if (c().status === 'pending') void unfurl(props.card.id)
     else if (c().status === 'ok' && !c().title && !c().image) retryEmptyPreview(props.card.id)
   })
@@ -128,11 +119,9 @@ export function LinkCard(props: CardProps<'link'>) {
               <Show when={event().venue || event().address}><div>{[event().venue, event().address].filter(Boolean).join(' · ')}</div></Show>
               <Show when={event().officialUrl}>{url => <a href={url()} target="_blank" rel="noopener noreferrer" data-nodrag>Organizer website</a>}</Show>
             </>}</Show>
-            <Show when={edition() && typeof c().checkedAt === 'number'}><small>Checked {new Date(c().checkedAt!).toLocaleDateString()}</small></Show>
-            <Show when={conventionId(c().url) && detailsAvailable() && !props.readOnly}><div class="convention-actions">
-              <button class="bar-btn" data-nodrag disabled={refreshing()} onClick={() => void refresh()}>Refresh details</button>
-              <Show when={status()}><small role="status">{status()}</small></Show>
-            </div></Show>
+            <Show when={edition() && (refreshingConvention(props.card.id) || typeof c().checkedAt === 'number')}>
+              <small role="status" data-testid="convention-checked">{refreshingConvention(props.card.id) ? COPY.loading : `Checked ${new Date(c().checkedAt!).toLocaleDateString()}`}</small>
+            </Show>
             <div class="link-host">{c().siteName || host(c().url)}</div>
           </div>
         </div>

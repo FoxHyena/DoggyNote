@@ -97,8 +97,9 @@ test('a table with wrong-typed rows, columns and cells still draws and zooms out
     try {
       // The app keeps its pull cursor across a reload, so the first pull after it may skip the table. Ask that one from the start
       // (later pages carry on from there), so the table is in the answer however long ago it synced.
-      const response = await route.fetch(fromStart ? { url: route.request().url().replace(/since=\d+/, 'since=0') } : {})
-      fromStart = false
+      const first = fromStart
+      const response = await route.fetch(first ? { url: route.request().url().replace(/since=\d+/, 'since=0') } : {})
+      if (first) fromStart = false
       const body = await response.json() as { objects: Record<string, unknown>[] }
       for (const o of body.objects) {
         if (o.id === table) Object.assign(o, junk)
@@ -108,8 +109,10 @@ test('a table with wrong-typed rows, columns and cells still draws and zooms out
     } catch { /* the test ended with a pull in flight */ }
   })
   const errors: string[] = []
-  page.on('pageerror', (e) => errors.push(e.message))
-  fromStart = true
+  // WebKit reports a sync request cut off by the reload below as a page error with this wording. It isn't one.
+  page.on('pageerror', (e) => { if (!/\/api\/\S+ due to access control checks/.test(e.message)) errors.push(e.message) })
+  // Set once the new page is in, so a last pull from the old one can't use it up.
+  page.once('framenavigated', () => { fromStart = true })
   await page.reload()
   await expect(page.getByTestId('table-grid').first()).toContainText('Injected')
   // The good cells show; the broken ones are empty, not crashes. The card with no content is the only one that can't be shown.
@@ -169,8 +172,9 @@ test('a typed table with wrong-typed values still draws, and nothing injected re
     try {
       // The app keeps its pull cursor across a reload, so the first pull after it may skip the table. Ask that one from the start
       // (later pages carry on from there), so the table is in the answer however long ago it synced.
-      const response = await route.fetch(fromStart ? { url: route.request().url().replace(/since=\d+/, 'since=0') } : {})
-      fromStart = false
+      const first = fromStart
+      const response = await route.fetch(first ? { url: route.request().url().replace(/since=\d+/, 'since=0') } : {})
+      if (first) fromStart = false
       const body = await response.json() as { objects: Record<string, unknown>[] }
       for (const o of body.objects) if (o.id === id) Object.assign(o, junk)
       await route.fulfill({ response, json: body })
@@ -180,7 +184,8 @@ test('a typed table with wrong-typed values still draws, and nothing injected re
   // WebKit reports a sync request cut off by the reload below as a page error with this wording. It isn't one.
   page.on('pageerror', (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message) })
   page.on('console', (m) => { if (m.type() === 'error') console.log('console error:', m.text()) })
-  fromStart = true
+  // Set once the new page is in, so a last pull from the old one can't use it up.
+  page.once('framenavigated', () => { fromStart = true })
   await page.reload()
   const card = page.locator(`[data-card-id="${id}"]`)
   await expect(card.getByTestId('table-grid')).toContainText('Injected')

@@ -5,6 +5,7 @@ export type Env = {
   TELEGRAM_WEBHOOK_SECRET?: string
   DB: D1Database
   ROOMS: DurableObjectNamespace
+  NOTIFIER: DurableObjectNamespace
   BUCKET: R2Bucket
   ASSETS?: Fetcher
   ALLOWED_ORIGINS?: string
@@ -15,6 +16,8 @@ export type Env = {
   APP_VERSION?: string
   /** Oldest desktop version the API still supports; older apps must update. */
   MIN_CLIENT?: string
+  /** Private key for push notifications (scripts/vapid-key.mjs). Unset: the app doesn't offer them. */
+  VAPID_KEY?: string
   /** TMDB API Read Access Token for movie cards (wrangler secret put TMDB_TOKEN). Unset: movie search says it isn't set up. */
   TMDB_TOKEN?: string
   /** Enable after confirming data reuse with the upstream sources. */

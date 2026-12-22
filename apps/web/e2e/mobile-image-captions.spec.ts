@@ -182,29 +182,27 @@ test('when the keyboard opens, the caption glides above it in one move', async (
   await settled(page)
   const full = await page.evaluate(() => innerHeight)
   const kb = Math.round(full * 0.45)
-  // Record the camera every frame while the keyboard "opens".
+  // The page's clock moves one frame at a time, so a busy machine can't drop the frames this looks at.
+  await page.clock.install()
+  await page.clock.pauseAt(Date.now() + 1000)
+  const y = () => page.getByTestId('world').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).f)
+  const ys = [await y()]
   await page.evaluate((height) => {
-    const w = window as unknown as { __ys: number[] }
-    w.__ys = []
-    const world = document.querySelector<HTMLElement>('[data-testid=world]')!
-    const t0 = performance.now()
-    const rec = () => {
-      const t = getComputedStyle(world).transform
-      w.__ys.push(t === 'none' ? 0 : new DOMMatrix(t).f)
-      if (performance.now() - t0 < 700) requestAnimationFrame(rec)
-    }
-    requestAnimationFrame(rec)
     Object.defineProperty(visualViewport!, 'height', { configurable: true, value: height })
     visualViewport!.dispatchEvent(new Event('resize'))
   }, full - kb)
-  await page.waitForTimeout(900)
-  const ys = await page.evaluate(() => (window as unknown as { __ys: number[] }).__ys)
-  const moved = Math.abs(ys[ys.length - 1] - ys[0])
+  for (let frame = 0; frame < 45; frame++) {
+    await page.clock.runFor(16)
+    ys.push(await y())
+  }
+  await page.clock.resume()
+  const moved = Math.abs(ys.at(-1)! - ys[0])
   expect(moved).toBeGreaterThan(20)
-  // Over several frames, never one snap.
-  const steps = ys.slice(1).map((y, i) => Math.abs(y - ys[i]))
-  expect(Math.max(...steps)).toBeLessThan(moved * 0.6)
-  expect(steps.filter((s) => s > 0.5).length).toBeGreaterThan(2)
+  // Over several frames, never one snap, and never back and forth.
+  const steps = ys.slice(1).map((v, i) => v - ys[i])
+  expect(Math.max(...steps.map(Math.abs))).toBeLessThan(moved * 0.6)
+  expect(steps.filter((s) => Math.abs(s) > 0.5).length).toBeGreaterThan(2)
+  expect(steps.reduce((sum, s) => sum + Math.abs(s), 0), 'one move').toBeLessThan(moved * 1.05)
   // The caption ends up just above the keyboard: no room kept for a dock captions don't have.
   const box = (await input.boundingBox())!
   expect(box.y + box.height).toBeLessThanOrEqual(full - kb)

@@ -2,7 +2,7 @@ import { openParentBoard } from './helpers.ts'
 import { postSync } from './helpers.ts'
 import { waitForSync } from './helpers.ts'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { AUTH_FILE } from '../playwright.config.ts'
+import { authFile } from './ports.ts'
 import { MOD, addNote, cardByText, dragBy, freshBoard } from './helpers.ts'
 
 // Extra devices are outside Playwright's context fixture; close them after
@@ -17,7 +17,7 @@ test.afterEach(async () => {
 
 /** A second signed-in device (its own IndexedDB) opened on the same URL. */
 async function secondDevice(browser: Browser, url: string): Promise<Page> {
-  const ctx = await browser.newContext({ storageState: AUTH_FILE })
+  const ctx = await browser.newContext({ storageState: authFile() })
   deviceContexts.add(ctx)
   const page = await ctx.newPage()
   await page.goto(url)

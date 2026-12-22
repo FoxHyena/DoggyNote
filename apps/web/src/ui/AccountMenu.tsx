@@ -17,6 +17,7 @@ import { ClipperConnections } from './ClipperConnections.tsx'
 import { AboutDialog } from './AboutDialog.tsx'
 import { ThemeToggle, type ThemeToggleProps } from '../ThemeToggle.tsx'
 import { COPY } from '@doggynote/theme'
+import { pushState, testPush, turnOffPush, turnOnPush } from '../state/push.ts'
 import { canPrompt, installed, isIOS, promptInstall } from '../state/install.ts'
 import { isTauri } from '../state/platform.ts'
 import { GUIDES_URL } from '../state/api.ts'
@@ -66,6 +67,14 @@ export function AccountMenu(props: ThemeToggleProps) {
   }
   function stay() { if (logoutError()) { setSigningOut(false); trigger.focus() } }
   const [about, setAbout] = createSignal(false)
+  const [pushBusy, setPushBusy] = createSignal(false)
+  async function changePush(action: () => Promise<unknown>, done?: string) {
+    if (pushBusy()) return
+    setPushBusy(true)
+    try { await action(); if (done) showToast(done) }
+    catch (error) { showToast(error instanceof Error ? error.message : 'Could not change notifications. Try again.') }
+    finally { setPushBusy(false) }
+  }
   const [installHelp, setInstallHelp] = createSignal(false)
   const offerInstall = () => !isTauri && !installed() && (canPrompt() || (touch() && isIOS))
   const menuId = createUniqueId()
@@ -171,6 +180,14 @@ export function AccountMenu(props: ThemeToggleProps) {
           <Show when={photoError()}><p class="form-error account-photo-error" role="alert">{photoError()}</p></Show>
           <button class="menu-item" data-testid="edit-profile" onClick={() => { close(); setProfile(true) }}>Edit profile</button>
           <div class="account-menu-appearance"><span aria-hidden="true">Appearance</span><ThemeToggle mode={props.mode} onThemeChange={props.onThemeChange} /></div>
+          <Show when={pushState() !== 'unavailable'}>
+            <button class="menu-item account-menu-push" role="switch" aria-checked={pushState() === 'on'} aria-busy={pushBusy()} data-testid="push-toggle" onClick={() => void changePush(pushState() === 'on' ? turnOffPush : turnOnPush)}>
+              Notifications on this device<span aria-hidden="true">{pushState() === 'on' ? 'On' : 'Off'}</span>
+            </button>
+            <Show when={pushState() === 'on'}>
+              <button class="menu-item" data-testid="push-test" onClick={() => void changePush(testPush, 'Sending a test in 5 seconds.')}>Send a test notification</button>
+            </Show>
+          </Show>
           <Show when={user()?.isAdmin}>
             <button
               class="menu-item"
