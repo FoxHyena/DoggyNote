@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { avatarUser, openPhoto, photoFile, resizePhoto } from './avatar-checks.ts'
 
+test.use({ deviceScaleFactor: 2 }) // Sizes here depend on the screen's density.
+
 test('profile photo: crop, retry, persist, replace and remove', async ({ page }) => {
   const person = await avatarUser(page)
   const file = await photoFile(page)

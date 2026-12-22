@@ -6,13 +6,18 @@ import { describe, expect, it } from 'vitest'
 // The layout e2e tests run in one theme. That is enough only while the theme can't move anything, which this keeps true:
 // a theme sets colours, and rules for one theme change only how things are painted.
 const PAINT = new Set(['background', 'background-color', 'border-color', 'box-shadow', 'color', 'fill', 'filter', 'opacity', 'outline-color', 'stroke', 'text-shadow'])
-// The guides show one of two screenshots; guides.spec.ts opens them in both themes.
-const ALLOWED = new Set(['docs/docs.css: display'])
-// Every ink card, in either theme, lets clicks through; the light selector is listed only to win over the light card shadow.
-const SHARED = new Set(['cards/sketch.css: pointer-events'])
+const ALLOWED: Record<string, string[]> = {
+  // The guides show one of two screenshots; guides.spec.ts opens them in both themes.
+  'docs/docs.css': ['display'],
+  // Every ink card, in either theme, lets clicks through; the light selector is listed only to win over the light card shadow.
+  'cards/sketch.css': ['pointer-events'],
+}
+// Code that knows the theme, all of it to pick a colour. Adding a file here? Check that it can't change a size or a place.
+const READS_THEME = ['canvas/LodLayer.tsx', 'drawing/BoardInk.tsx', 'state/realtime.ts', 'ui/ColorDots.tsx', 'ui/Labels.tsx']
 
 const src = fileURLToPath(new URL('.', import.meta.url))
-const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css'))
+const all = readdirSync(src, { recursive: true, encoding: 'utf8' })
+const files = all.filter((f) => f.endsWith('.css'))
 
 const themed = (css: string) => {
   const found: string[] = []
@@ -31,7 +36,13 @@ describe('themes only change paint', () => {
   for (const file of files) it(file, () => {
     const css = readFileSync(src + file, 'utf8')
     expect(css, 'use data-theme, so the app’s own setting decides').not.toContain('prefers-color-scheme')
-    expect(themed(css).filter((p) => !PAINT.has(p)).map((p) => `${file}: ${p}`).filter((p) => !ALLOWED.has(p) && !SHARED.has(p))).toEqual([])
+    expect(css, 'write theme rules flat, so this test can read them').not.toMatch(/data-theme[^{}]*\{[^{}]*\{/)
+    expect(themed(css).filter((p) => !PAINT.has(p))).toEqual(ALLOWED[file] ?? [])
+  })
+  it('only code that picks a colour reads the theme', () => {
+    const readers = all.filter((f) => /\.tsx?$/.test(f) && !/\.test\.|^concepts\/|^theme\.ts$/.test(f))
+      .filter((f) => /import \{[^}]*\btheme\b[^}]*\} from '[./]+theme\.ts'|dataset\.theme|data-theme/.test(readFileSync(src + f, 'utf8')))
+    expect(readers.sort()).toEqual(READS_THEME)
   })
   it('theme variables are all colours, apart from one opacity', () => {
     const values = [...themeCss().matchAll(/(--[\w-]+):\s*([^;]+);/g)]

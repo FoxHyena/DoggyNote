@@ -17,7 +17,9 @@ export default defineConfig({
   // WebKit is what Tauri runs on macOS; Chromium is what most share-link viewers use.
   // Phones and tablets run their own specs (mobile-*.spec.ts, tablet-*.spec.ts) with real touch emulation.
   projects: [
-    { name: 'webkit', testIgnore: TOUCH_SPECS, use: { ...devices['Desktop Safari'], storageState: AUTH_FILE } },
+    // One device pixel per pixel: drawing four times as many took WebKit 14–25% longer. The specs for code that reads
+    // the screen's density (image and poster sizes, avatars, animated stickers) ask for 2, and phones and tablets have it.
+    { name: 'webkit', testIgnore: TOUCH_SPECS, use: { ...devices['Desktop Safari'], deviceScaleFactor: 1, storageState: AUTH_FILE } },
     { name: 'chromium', testIgnore: TOUCH_SPECS, use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE } },
     { name: 'mobile-webkit', testMatch: /mobile-.*\.spec\.ts/, use: { ...devices['iPhone 15 Pro'], storageState: AUTH_FILE } },
     { name: 'mobile-chromium', testMatch: /mobile-.*\.spec\.ts/, use: { ...devices['Pixel 7'], storageState: AUTH_FILE } },

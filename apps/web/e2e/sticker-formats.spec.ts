@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { importFixturePack, placedStickers, previewSticker, seedStickers, stickerBoard } from './sticker-helpers.ts'
 
+test.use({ deviceScaleFactor: 2 }) // Sizes here depend on the screen's density.
+
 /** Corner and centre alpha of whatever is playing: the TGS canvas, a native video, or decoded WebM frames. */
 const alpha = (player: Locator) => player.evaluate((el: HTMLCanvasElement | HTMLVideoElement) => {
   const c = document.createElement('canvas'); c.width = c.height = 64
