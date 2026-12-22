@@ -38,7 +38,7 @@ export function Extensions(props: { onClose: () => void }) {
         <For each={list()}>{(e) => <div class="agents-connection" data-testid={`extension-${e.id}`}>
           <div><strong>{e.name}</strong><small>{status(e)} · {e.mine ? 'yours' : e.owner ? `by @${e.owner}` : 'its owner has left'}</small>
             <Show when={(e.versions?.length ?? 0) > 1}>
-              <select class="extension-version" aria-label={`Live version of ${e.name}`} disabled={busy()} onChange={(ev) => void post(`${e.id}/live`, { version: Number(ev.currentTarget.value) })}>
+              <select class="extension-version" aria-label={`Live version of ${e.name}`} disabled={busy()} onChange={async (ev) => { const menu = ev.currentTarget; await post(`${e.id}/live`, { version: Number(menu.value) }); menu.value = String(e.version) }}>
                 <For each={e.versions}>{(v) => <option value={v.version} selected={v.version === e.version}>{`Version ${v.version} · ${when(v.createdAt)}`}</option>}</For>
               </select>
             </Show>

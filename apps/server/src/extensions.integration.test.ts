@@ -145,3 +145,26 @@ it('is off without an address of its own, and that address serves nothing else',
   // The app's own address never serves a published page.
   expect((await f.call('rex', `/x/timer/${await sha256Hex('/* 1 */')}`)).status).toBe(404)
 })
+
+it('a page can’t be asked for with an address that changes its rules', async () => {
+  const f = await fixture(), key = await f.key('fido')
+  await f.call(key, '/extensions/timer/versions', code(1)); await f.call('rex', '/extensions/timer/on', {})
+  const page = `/x/timer/${await sha256Hex('/* 1 */')}`
+  expect((await f.open(`${HOST}${page}`)).status).toBe(200)
+  // The address is part of the page's rules, where ; ends one and starts the next.
+  for (const before of ['/x/;require-trusted-types-for;', '/x/,', '/other', '/x/a']) expect((await f.open(`${HOST}${before}${page}`)).status, before).toBe(404)
+})
+
+it('signing someone out everywhere, or recovering their account, stops their publish key', async () => {
+  const f = await fixture()
+  const publish = (key: string) => f.call(key, '/extensions/timer/versions', code(1))
+  const first = await f.key('fido')
+  expect((await publish(first)).status).toBe(201)
+  expect((await f.call('rex', '/users/fido/sessions', undefined, 'DELETE')).status).toBe(200)
+  expect((await publish(first)).status).toBe(401)
+
+  const second = await f.key('luna'), token = 'r'.repeat(43)
+  f.sql.prepare("INSERT INTO account_links(id,kind,token_hash,user_id,created_by,created_at,expires_at) VALUES('l','recovery',?,'luna','rex',1,?)").run(await sha256Hex(token), Date.now() + 60_000)
+  expect((await f.call('nobody', '/auth/reset', { token, password: 'new-password' })).status).toBe(200)
+  expect((await f.call(second, '/extensions/hers/versions', code(1))).status).toBe(401)
+})

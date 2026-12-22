@@ -13,7 +13,7 @@ export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 
  * `dn`, which an extension uses to save and share. Described for extension writers in
  * packages/extension-kit/dn.d.ts: change them together, and raise EXTENSION_BRIDGE when adding to it.
  *  - dn.set({ name: value }, summary): save values. Each is kept and shared on its own, so save together
- *    (as one value) whatever must change together. null removes one.
+ *    (as one value) whatever must change together. null or undefined removes one.
  *  - dn.broadcast(message): tell everyone else with this card open, now. Never saved. dn.onMessage gets theirs.
  *  - dn.now(): the time, the same for everyone.
  * It also does the handshake, theme colours, Escape, pinch, where the focused field is, and reporting errors.
@@ -21,13 +21,18 @@ export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 
 const BRIDGE = `
 // Sent before the card has answered: kept until it does.
 const early = []
+// What this page set and the card hasn't confirmed yet. Shown over whatever arrives meanwhile, or quick presses would be counted from an old value.
+const own = new Map()
+let sets = 0
+const put = (k, v) => { if (v === null) delete dn.data[k]; else dn.data[k] = v }
 const dn = {
   version: ${EXTENSION_BRIDGE}, data: {}, active: false, clock: 0, on: () => {}, onMessage: () => {}, send: (m) => { early.push(m) },
   now: () => Date.now() + dn.clock,
   set(values, summary) {
-    for (const [k, v] of Object.entries(values)) { if (v == null) delete dn.data[k]; else dn.data[k] = v }
+    const data = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v ?? null])), n = ++sets
+    dn.send({ type: 'set', data, summary, n })
+    for (const [k, v] of Object.entries(data)) { own.set(k, { n, v }); put(k, v) }
     dn.on()
-    dn.send({ type: 'set', data: values, summary })
   },
   broadcast: (data) => dn.send({ type: 'live', data }),
 }
@@ -43,7 +48,10 @@ addEventListener('message', (e) => {
     if ('clock' in m) dn.clock = m.clock
     if (m.theme) for (const [k, v] of Object.entries(m.theme)) document.documentElement.style.setProperty('--' + k, v)
     if ('dark' in m) document.documentElement.style.colorScheme = m.dark ? 'dark' : 'light'
-    if ('data' in m) dn.data = m.data
+    if ('data' in m) {
+      dn.data = m.data
+      for (const [k, { n, v }] of own) { if (n <= (m.seen ?? Infinity)) own.delete(k); else put(k, v) }
+    }
     if ('active' in m) dn.active = m.active
     dn.on()
   }
@@ -54,6 +62,13 @@ addEventListener('message', (e) => {
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); document.activeElement?.blur(); dn.send({ type: 'exit' }) } })
 // A pinch in the frame would zoom the whole browser page: hand it to the board.
 addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); dn.send({ type: 'zoom', dy: e.deltaY, x: e.clientX, y: e.clientY }) } }, { passive: false })
+// Safari and the Mac app send these for a trackpad pinch instead. Same units as the wheel: the board zooms by exp(-dy / 100).
+let scale = 1
+for (const type of ['gesturestart', 'gesturechange']) addEventListener(type, (e) => {
+  e.preventDefault()
+  if (type === 'gesturechange' && e.scale > 0) dn.send({ type: 'zoom', dy: -100 * Math.log(e.scale / scale), x: e.clientX, y: e.clientY })
+  scale = e.scale || 1
+}, { passive: false })
 // The board can't see a caret in here. Say where the field is, so it can keep it above a phone's keyboard.
 const field = () => {
   const el = document.activeElement, r = el?.matches('input, textarea, select, [contenteditable]') && el.getBoundingClientRect()
@@ -101,7 +116,8 @@ export const onKey = (id: string) => `extensions/${id}/on`
 /** `…/x/<id>/<hash>` is the page, `…/x/<id>/<hash>.js` its code. Nothing else in the bucket can be reached. */
 export async function serveExtension(bucket: Pick<R2Bucket, 'get' | 'head'>, url: URL): Promise<Response> {
   const gone = () => new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain' } })
-  const m = /\/x\/([a-z][a-z0-9-]{1,39})\/([0-9a-f]{64})(\.js)?$/.exec(url.pathname)
+  // The whole path: it goes into the page's own rules below, where anything extra could change them. (Test servers add /api.)
+  const m = /^(?:\/api)?\/x\/([a-z][a-z0-9-]{1,39})\/([0-9a-f]{64})(\.js)?$/.exec(url.pathname)
   if (!m) return gone()
   const [, id, hash, js] = m as unknown as [string, string, string, string | undefined]
   const safe = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }

@@ -9,7 +9,8 @@ const read = (key: string) => { try { return localStorage.getItem(key) } catch {
 const testPages = import.meta.env.VITE_PROTO_EXTENSIONS === '1' || read('doggynote.proto.extensions') === '1'
 /** Set by `pnpm extension:dev`: show new code at once, and errors to everyone. */
 export const kit = read('doggynote.extensions.dev') === '1'
-export const isExtensionCard = (c: { type: string } | null | undefined) => (testPages || !!published()?.enabled) && c?.type === 'extension'
+/** Also while the list isn't known, such as offline: the card then says what it held. */
+export const isExtensionCard = (c: { type: string } | null | undefined) => c?.type === 'extension' && (testPages || published()?.enabled !== false)
 
 /** `state` and what follows come only with extensions this person looks after: their own, or any for an admin. */
 export type PublishedExtension = {
@@ -21,8 +22,14 @@ type Published = { enabled: boolean; extensions: PublishedExtension[]; key: { cr
 
 const [published, setPublished] = createSignal<Published>()
 export { published }
-let loading: Promise<void> | undefined
-export const loadPublished = () => loading ??= api<Published>('/api/extensions').then((list) => { setPublished(list) }).finally(() => { loading = undefined })
+let asked = 0, shown = 0
+/** Always asks again: a request already on its way may have left before the change you just made. */
+export async function loadPublished() {
+  const mine = ++asked
+  const list = await api<Published>('/api/extensions')
+  // A slow answer must not replace a newer one.
+  if (mine > shown) { shown = mine; setPublished(list) }
+}
 export const runnable = () => published()?.extensions.filter((e) => e.url) ?? []
 
 /** Where an extension's page is. Undefined until known, null if it isn't running. */
@@ -31,19 +38,28 @@ export function extensionPage(id: string, testPage: string): string | null | und
   return list && (list.extensions.find((e) => e.id === id)?.url ?? (testPages ? testPage : null))
 }
 
+/** Has a page to run, so using it means the others have to stop. */
+export const runsPage = (c: { type: string; content?: unknown } | null | undefined) => {
+  const name = String((c?.content as Partial<ExtensionContent> | undefined)?.extension)
+  return isExtensionCard(c) && !isStopped(name) && !!extensionPage(name, 'test')
+}
+
 /** Its errors are for whoever looks after it. */
 export const showsErrors = (id: string) => kit || !!published()?.extensions.find((e) => e.id === id)?.state
 
 const REFRESH_MS = 60_000
+/** False for someone with only a share link: they can't ask for the list. */
+let signedIn = false
 let watching = 0, timer: ReturnType<typeof setInterval> | undefined
-const refresh = () => { if (document.visibilityState === 'visible') loadPublished().catch(() => {}) }
+const refresh = () => { if (signedIn && document.visibilityState === 'visible') loadPublished().catch(() => {}) }
 /** Once signed in: load the list, and again on coming back to the app or online. */
 export function startPublished() {
+  signedIn = true
   refresh()
   document.addEventListener('visibilitychange', refresh)
   window.addEventListener('online', refresh)
   document.addEventListener('focusin', noteFocus)
-  return () => { document.removeEventListener('visibilitychange', refresh); window.removeEventListener('online', refresh); document.removeEventListener('focusin', noteFocus); setPublished(undefined) }
+  return () => { signedIn = false; shown = asked; document.removeEventListener('visibilitychange', refresh); window.removeEventListener('online', refresh); document.removeEventListener('focusin', noteFocus); setPublished(undefined) }
 }
 /** While a board shows an extension, pick up new versions and switches. */
 export function watchPublished() {

@@ -1,11 +1,12 @@
 import { Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js'
-import { EXTENSION_BRIDGE, EXTENSION_CAPS, EXTENSION_FRAME, extensionData, extensionTooBig, isExtensionField, type Card } from '@doggynote/core'
+import { EXTENSION_BRIDGE, EXTENSION_CAPS, EXTENSION_FRAME, extensionData, extensionTooBig, isExtensionField, type Card, type Transaction } from '@doggynote/core'
 import { surfaces } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
 import { API_BASE } from '../state/api.ts'
 import { camera, editingId, endEdit } from '../state/ui.ts'
 import { touch } from '../state/device.ts'
-import { claimFrame, clockOffset, extensionPage, isExtensionCard, isStopped, kit, onRoomMessages, saves, showsErrors, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
+import { claimFrame, clockOffset, extensionPage, isStopped, kit, onRoomMessages, runsPage, saves, showsErrors, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
+import { exporting } from '../state/export.ts'
 import { theme } from '../theme.ts'
 import { Icon } from '../ui/icons.tsx'
 import { revealEditCaret } from '../canvas/Canvas.tsx'
@@ -33,7 +34,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
   const height = () => Math.max(60, Math.min(800, Number(content().height) || 160))
   const active = () => props.editing && !props.readOnly
   // The app can't see focus move from one frame to another, so no other page runs while one is in use.
-  const paused = createMemo(() => editingId() !== id && isExtensionCard(doc.getCard(editingId())))
+  const paused = createMemo(() => editingId() !== id && runsPage(doc.getCard(editingId())))
   const testPage = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(name())}${typeof content().query === 'string' ? `?${content().query}` : ''}`
   // A new version waits until this person has finished with the one they're using.
   const src = createMemo<string | null | undefined>((was) => { const now = extensionPage(name(), testPage()); return active() && was && now && !kit ? was : now })
@@ -42,18 +43,21 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
   const report = (text: string) => setProblem((first) => first || text.slice(0, 300))
   createEffect(on(src, () => setProblem('')))
   onCleanup(watchPublished())
-  const slot = claimFrame()
-  onCleanup(slot.release)
-  createEffect(() => { if (halted()) slot.release(); else if (active()) slot.now() })
+  // Only for a page that can run, so extensions that are off don't take places from the others.
+  const runs = createMemo(() => !!src() && !halted())
+  const slot = createMemo(() => { if (!runs()) return; const mine = claimFrame(); onCleanup(mine.release); return mine })
+  createEffect(() => { if (active()) slot()?.now() })
 
   return <div class="ext-card" data-testid="extension-card" style={{ height: `${height()}px` }}>
-    <Show when={slot.granted() && !props.lod && !halted() && !paused() && src()} fallback={<div class="ext-summary" data-testid="extension-summary">{summary()}<Show when={src() === null}><small>This extension isn’t running. An admin can turn it on.</small></Show></div>}>
+    <Show when={slot()?.granted() && !props.lod && !paused() && src()} fallback={<div class="ext-summary" data-testid="extension-summary">{summary()}<Show when={src() === null}><small>This extension isn’t running. An admin can turn it on.</small></Show></div>}>
       <Frame />
       {/* WebKit sends touches into a frame even when it's inert with pointer-events: none. */}
       <Show when={!active()}><div class="ext-cover" /></Show>
       <Show when={problem() && showsErrors(name())}>
         <div class="ext-problem" role="status" data-testid="extension-problem"><span>{problem()}</span><button type="button" aria-label="Hide this error" title="Hide" onPointerDown={(e) => e.stopPropagation()} onClick={() => setProblem('')}><Icon name="close" size={14} /></button></div>
       </Show>
+      {/* A picture of the board can't see inside the frame, so it shows the summary. The page keeps running underneath. */}
+      <Show when={exporting()}><p class="ext-summary ext-picture">{summary()}</p></Show>
     </Show>
   </div>
 
@@ -62,10 +66,15 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
     let port: MessagePort | undefined
     const send = (message: object) => port?.postMessage(message)
     const stored = () => JSON.stringify(extensionData(props.card))
-    // This session of use: each value as it was before, and as we last set it.
-    let before: Fields = {}, mine: Fields = {}, leftAt = -Infinity
+    // This session of use: each value as it was before, as we last set it, and its undo step once it has one.
+    let before: Fields = {}, mine: Fields = {}, step: Transaction | undefined, using = false, leftAt = -Infinity
     // Set here but not saved yet. Shown over what arrives from other people meanwhile.
     let pending: Fields = {}, saveTimer: ReturnType<typeof setTimeout> | undefined
+
+    /** The last dn.set that got here. The page keeps showing newer ones of its own until they do too. */
+    let seen = 0, correction: ReturnType<typeof setTimeout> | undefined
+    const shown = () => JSON.parse(JSON.stringify(extensionData({ ...props.card, ...pending }))) as Fields
+    const show = () => send({ data: shown(), seen })
 
     function save() {
       clearTimeout(saveTimer)
@@ -77,11 +86,10 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       doc.transient(id, patch)
       doc.checkpoint(id, patch)
     }
-    /** One session of use is one undo step. */
+    /** One session of use is one undo step, with what leaving it saved. */
     function finish() {
       save()
-      doc.remember(id, before, mine)
-      before = {}; mine = {}
+      step = doc.remember(id, before, mine, step)
     }
     function set(data: object, text: unknown) {
       const patch: Fields = {}
@@ -93,10 +101,10 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       // Refused: show the page what's really there.
       if (values === undefined || !Object.keys(patch).every(isExtensionField) || extensionTooBig(next, EXTENSION_CAPS)) {
         report(`dn.set wasn’t saved. Values need to be plain JSON with simple names, ${EXTENSION_CAPS.values} at most and ${EXTENSION_CAPS.bytes / 1024} KB together.`)
-        return send({ data: JSON.parse(stored()) })
+        return show()
       }
-      // The edit is already over: join its undo step, or make one if it had changed nothing.
-      if (!active()) return doc.amend(id, patch as Partial<Card>)
+      // Something else was done since: this is a step of its own.
+      if (step && !doc.isNewestStep(step)) { before = {}; mine = {}; step = undefined }
       for (const k of Object.keys(patch)) {
         const now = (k in pending ? pending[k] : (doc.snapshot(id, [k]) as Fields)[k]) ?? null
         // Someone else changed it since we last did: undo goes back to theirs, not past it.
@@ -104,17 +112,22 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       }
       Object.assign(mine, patch)
       Object.assign(pending, patch)
+      // The edit is already over.
+      if (!active()) return finish()
       saveTimer ??= setTimeout(save, saves.wait(performance.now()))
     }
 
     function receive(message: unknown) {
       if (!message || typeof message !== 'object') return
-      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown; text?: unknown }
+      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown; text?: unknown; n?: unknown }
       if (m.type === 'probe') { frame.dataset.probe = JSON.stringify(m.results); return }
       if (m.type === 'error') { if (typeof m.text === 'string') report(m.text); return }
       const lastSave = !active() && m.type === 'set' && performance.now() - leftAt < LAST_SAVE_MS
+      if (m.type === 'set' && Number.isFinite(m.n)) seen = m.n as number
       if (!active() && !lastSave) {
         if (m.type === 'set' || m.type === 'live') report(`${m.type === 'set' ? 'dn.set' : 'dn.broadcast'} did nothing: it works only while you’re using the card. Check dn.active first.`)
+        // Not saved, so put back what's really there. Not at once, or a page that answers by setting it again would spin.
+        if (m.type === 'set') correction ??= setTimeout(() => { correction = undefined; show() }, 100)
         return
       }
       if (m.type === 'exit') {
@@ -145,21 +158,22 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       const channel = new MessageChannel()
       port = channel.port1
       port.onmessage = (event) => receive(event.data)
-      frame.contentWindow!.postMessage({ dn: 'init', version: EXTENSION_BRIDGE, theme: surfaces[theme()], dark: theme() === 'dark', data: JSON.parse(stored()), clock: clockOffset(), active: active() }, '*', [channel.port2])
+      seen = 0
+      frame.contentWindow!.postMessage({ dn: 'init', version: EXTENSION_BRIDGE, theme: surfaces[theme()], dark: theme() === 'dark', data: shown(), seen, clock: clockOffset(), active: active() }, '*', [channel.port2])
       frame.dataset.ready = ''
     }
     window.addEventListener('message', hello)
-    onCleanup(() => { window.removeEventListener('message', hello); port?.close(); finish() })
+    onCleanup(() => { window.removeEventListener('message', hello); port?.close(); clearTimeout(correction); if (using) finish() })
     window.addEventListener('pagehide', save)
     onCleanup(() => window.removeEventListener('pagehide', save))
     onCleanup(onRoomMessages(id, (messages, from) => { for (const live of messages) send({ live, from }) }))
 
     createEffect(on(theme, (t) => send({ theme: surfaces[t], dark: t === 'dark' }), { defer: true }))
-    createEffect(on(stored, () => send({ data: JSON.parse(JSON.stringify(extensionData({ ...props.card, ...pending }))) }), { defer: true }))
+    createEffect(on(stored, show, { defer: true }))
     createEffect(on(clockOffset, (clock) => send({ clock }), { defer: true }))
     createEffect(on(active, (now, was) => {
-      if (now) leftAt = -Infinity
-      else if (was) { finish(); leftAt = performance.now() }
+      if (now && !was) { using = true; before = {}; mine = {}; step = undefined; leftAt = -Infinity }
+      else if (!now && was) { finish(); using = false; leftAt = performance.now() }
       send({ active: now })
       if (now) queueMicrotask(() => frame.focus({ preventScroll: true }))
       // Leaving: hand focus back ourselves, so only a page that takes it again is caught below.
