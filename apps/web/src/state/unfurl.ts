@@ -1,5 +1,5 @@
 import type { Card, Id } from '@doggynote/core'
-import { API_BASE, api, apiRaw, isShareViewer } from './api.ts'
+import { API_BASE, ApiError, api, apiRaw, isShareViewer } from './api.ts'
 import * as doc from './doc.ts'
 
 export type Unfurled = { title?: string; description?: string; image?: string; siteName?: string }
@@ -24,8 +24,8 @@ export async function unfurl(id: Id, opts: { keepStatusOnError?: boolean } = {})
     if (cur) doc.silent({ [id]: { content: { ...cur.content, ...meta, title: meta.title || cur.content.title, status: 'ok' } } as Partial<Card> })
   } catch (err) {
     const cur = currentCard()
-    // Offline: leave it pending so it retries next time the card mounts.
-    if (cur && navigator.onLine && !opts.keepStatusOnError) doc.silent({ [id]: { content: { ...cur.content, status: 'error' } } as Partial<Card> })
+    // No answer (offline, or cut off by a reload): leave it pending, so it retries next time the card mounts.
+    if (cur && err instanceof ApiError && !opts.keepStatusOnError) doc.silent({ [id]: { content: { ...cur.content, status: 'error' } } as Partial<Card> })
     console.warn('[doggynote] unfurl failed', err)
   } finally {
     inFlight.delete(requestKey)

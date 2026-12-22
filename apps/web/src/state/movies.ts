@@ -1,5 +1,5 @@
 import { regionOf, type Card, type Id, type MovieContent, type MovieInfo } from '@doggynote/core'
-import { api } from './api.ts'
+import { api, ApiError } from './api.ts'
 import * as doc from './doc.ts'
 
 // Movie cards: search TMDB through the Worker, then resolve a title into its
@@ -39,8 +39,8 @@ export async function resolveMovie(id: Id) {
     doc.silent({ [id]: { content: next } as Partial<Card> })
   } catch (err) {
     const cur = doc.getCard(id) as Card<'movie'> | undefined
-    // Offline: leave it pending so it retries next time the card mounts.
-    if (cur && navigator.onLine && cur.content.status === 'pending') doc.silent({ [id]: { content: { ...cur.content, status: 'error' } } as Partial<Card> })
+    // No answer (offline, or cut off by a reload): leave it pending, so it retries next time the card mounts.
+    if (cur && err instanceof ApiError && cur.content.status === 'pending') doc.silent({ [id]: { content: { ...cur.content, status: 'error' } } as Partial<Card> })
     console.warn('[doggynote] movie lookup failed', err)
   } finally {
     inFlight.delete(id)

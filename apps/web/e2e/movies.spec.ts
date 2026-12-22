@@ -337,3 +337,23 @@ test('a pasted convention link makes a board, and quick capture keeps it a link 
   expect(links[0]!.type === 'link' && links[0]!.content?.siteName === 'cons.fyi' && links[0]!.boardId.startsWith('toybox:')).toBe(true)
   expect(objects.filter((o: SavedCard) => o.type === 'board' && o.content?.conventionUrl === url)).toHaveLength(1)
 })
+
+test('a lookup cut off by a reload starts again, for movies and links, instead of being saved as failed', async ({ page }) => {
+  const boardId = boardOf(page), card = { kind: 'card', boardId, w: 300, h: 80, z: 1, color: 'none', createdAt: Date.now() }
+  const film = crypto.randomUUID(), link = crypto.randomUUID()
+  const lookup = /\/api\/(movies\/resolve|unfurl)/
+  let started = 0
+  await page.route(lookup, () => { started++ }) // Never answered: still on its way when the page goes.
+  const saved = await postSync(page.request, { data: { changes: [
+    { id: film, patch: { ...card, id: film, type: 'movie', x: 20, y: 20, content: { kind: 'movie', tmdbId: 157336, title: 'Interstellar', status: 'pending' } } },
+    { id: link, patch: { ...card, id: link, type: 'link', x: 20, y: 300, content: { url: `${FIXTURES}/og.html`, status: 'pending' } } },
+  ] } })
+  expect(saved.ok(), await saved.text()).toBe(true)
+  await expect.poll(() => started).toBe(2)
+  await page.unroute(lookup)
+  await page.reload()
+  const status = async (id: string) => (await pullAllObjects(page.request)).objects.find((o: { id: string }) => o.id === id).content.status
+  await expect.poll(() => status(film)).toBe('ok')
+  await expect.poll(() => status(link)).toBe('ok')
+  await expect(movie(page, 'Interstellar').getByTestId('movie-sub')).toContainText('2014')
+})
