@@ -44,6 +44,8 @@ test('from the template to a live preview with two people', async ({ page }) => 
     const [his, theirs] = [rex, fido].map((app) => app.frameLocator('[data-testid=extension-frame]'))
     await expect(his!.getByText('Treats: 0')).toBeVisible()
     await expect(theirs!.getByText('Treats: 0')).toBeVisible()
+    // A message only reaches people who are connected by then.
+    for (const app of [rex, fido]) await expect(app.locator('.people-count')).toHaveText('2')
     await rex.getByTestId('extension-card').dblclick()
     await his!.getByRole('button', { name: 'Give a treat' }).click()
     // Told to the other one, and saved for both.
@@ -71,6 +73,22 @@ test('from the template to a live preview with two people', async ({ page }) => 
     await writeFile(main, code)
     await expect(rex.getByTestId('extension-problem')).toHaveCount(0)
     await expect(his!.getByRole('button', { name: 'Give a treat' })).toBeVisible()
+
+    // What it asks for is allowed here, and each person is themselves.
+    const about = join(folder, 'extension.json')
+    await writeFile(about, JSON.stringify({ ...JSON.parse(await readFile(about, 'utf8')), permissions: ['name', 'notify'] }))
+    await writeFile(main, `const who = document.createElement('p'), ask = document.createElement('button')
+      dn.on = () => { who.textContent = dn.me?.name + (dn.notifying ? ' is told' : ' isn’t told') }
+      ask.textContent = 'Remind'; ask.onclick = async () => { ask.textContent = await dn.notify('a', dn.now() + 60000, 'Walk') ? 'Set' : 'Not set' }
+      document.getElementById('app').append(who, ask)`)
+    await expect(his!.getByText('rex isn’t told')).toBeVisible()
+    await expect(theirs!.getByText('fido isn’t told')).toBeVisible()
+    await fido.getByTestId('extension-card').click({ button: 'right' })
+    await fido.getByTestId('notify-me').click()
+    await expect(theirs!.getByText('fido is told')).toBeVisible()
+    await expect(his!.getByText('rex isn’t told')).toBeVisible()
+    await his!.getByRole('button', { name: 'Remind' }).click()
+    await expect(his!.getByRole('button', { name: 'Set', exact: true })).toBeVisible()
   } catch (e) { console.log(printed); throw e } finally { dev.kill('SIGTERM'); await ended; await rm(home, { recursive: true }) }
   // Nothing is left running.
   await expect.poll(() => fetch(`http://localhost:${KIT_PORT + 3}/api/health`).then(() => 'running', () => 'stopped')).toBe('stopped')
@@ -138,7 +156,7 @@ test('a framework, styles, sound, fonts and WebAssembly work', async ({ page }) 
       addEventListener('securitypolicyviolation', (e) => add('refused-' + e.effectiveDirective))
       new FontFace('x', 'url(data:font/woff2;base64,AAAA)').load().catch(() => add('font'))
       const sound = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='); sound.onerror = sound.onloadedmetadata = () => add('sound'); sound.load()`, folder)
-    await expect(inside(page).getByRole('heading')).toHaveText('Version 1')
+    await expect(inside(page).getByRole('heading')).toHaveText('Version 2')
     await expect(inside(page).getByRole('heading')).toHaveCSS('color', 'rgb(1, 2, 3)')
     // Answered by the font and sound readers, not refused by the page's rules.
     await expect(inside(page).locator('p')).toHaveText('font sound wasm')

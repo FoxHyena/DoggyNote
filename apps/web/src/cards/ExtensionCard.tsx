@@ -1,11 +1,13 @@
 import { Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js'
-import { EXTENSION_BRIDGE, EXTENSION_CAPS, EXTENSION_FRAME, extensionData, extensionTooBig, isExtensionField, type Card, type Transaction } from '@doggynote/core'
+import { EXTENSION_BRIDGE, EXTENSION_CAPS, EXTENSION_FRAME, extensionData, extensionTooBig, isExtensionField, profileName, type Card, type Transaction } from '@doggynote/core'
 import { surfaces } from '@doggynote/theme'
 import * as doc from '../state/doc.ts'
 import { API_BASE } from '../state/api.ts'
+import { user } from '../state/session.ts'
+import { setNotification } from '../state/extensionNotify.ts'
 import { camera, editingId, endEdit } from '../state/ui.ts'
 import { touch } from '../state/device.ts'
-import { claimFrame, clockOffset, extensionPage, isStopped, kit, onRoomMessages, runsPage, saves, showsErrors, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
+import { claimFrame, clockOffset, extensionCan, extensionPage, isFollowing, isStopped, kit, onRoomMessages, runsPage, saves, showsErrors, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
 import { exporting } from '../state/export.ts'
 import { theme } from '../theme.ts'
 import { Icon } from '../ui/icons.tsx'
@@ -38,6 +40,9 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
   const testPage = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(name())}${typeof content().query === 'string' ? `?${content().query}` : ''}`
   // A new version waits until this person has finished with the one they're using.
   const src = createMemo<string | null | undefined>((was) => { const now = extensionPage(name(), testPage()); return active() && was && now && !kit ? was : now })
+  /** Who's using it, only where an admin allowed the extension to know. */
+  const me = createMemo(() => { const u = user(); return u && extensionCan(name(), 'name') ? { id: u.id, name: profileName(u) } : null }, null, { equals: (a, b) => a?.id === b?.id && a?.name === b?.name })
+  const notifying = createMemo(() => extensionCan(name(), 'notify') && isFollowing(id))
   // What went wrong in the page, first thing first. A new version starts clean.
   const [problem, setProblem] = createSignal('')
   const report = (text: string) => setProblem((first) => first || text.slice(0, 300))
@@ -119,12 +124,19 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
 
     function receive(message: unknown) {
       if (!message || typeof message !== 'object') return
-      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown; text?: unknown; n?: unknown }
+      const m = message as { type?: unknown; data?: unknown; summary?: unknown; top?: unknown; bottom?: unknown; dy?: unknown; x?: unknown; y?: unknown; results?: unknown; text?: unknown; n?: unknown; key?: unknown; at?: unknown }
       if (m.type === 'probe') { frame.dataset.probe = JSON.stringify(m.results); return }
       if (m.type === 'error') { if (typeof m.text === 'string') report(m.text); return }
       const lastSave = !active() && m.type === 'set' && performance.now() - leftAt < LAST_SAVE_MS
       if (m.type === 'set' && Number.isFinite(m.n)) seen = m.n as number
+      // Alongside the last save, as a page may do both when a field is left.
+      if (m.type === 'notify' && (active() || performance.now() - leftAt < LAST_SAVE_MS)) {
+        const { n } = m
+        void setNotification(id, name(), m.key, m.at, m.text).then((problem) => { if (problem) report(problem); send({ answer: n, ok: !problem }) })
+        return
+      }
       if (!active() && !lastSave) {
+        if (m.type === 'notify') { report('dn.notify did nothing: it works only while you’re using the card. Check dn.active first.'); send({ answer: m.n, ok: false }) }
         if (m.type === 'set' || m.type === 'live') report(`${m.type === 'set' ? 'dn.set' : 'dn.broadcast'} did nothing: it works only while you’re using the card. Check dn.active first.`)
         // Not saved, so put back what's really there. Not at once, or a page that answers by setting it again would spin.
         if (m.type === 'set') correction ??= setTimeout(() => { correction = undefined; show() }, 100)
@@ -159,7 +171,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       port = channel.port1
       port.onmessage = (event) => receive(event.data)
       seen = 0
-      frame.contentWindow!.postMessage({ dn: 'init', version: EXTENSION_BRIDGE, theme: surfaces[theme()], dark: theme() === 'dark', data: shown(), seen, clock: clockOffset(), active: active() }, '*', [channel.port2])
+      frame.contentWindow!.postMessage({ dn: 'init', version: EXTENSION_BRIDGE, theme: surfaces[theme()], dark: theme() === 'dark', data: shown(), seen, clock: clockOffset(), me: me(), notifying: notifying(), active: active() }, '*', [channel.port2])
       frame.dataset.ready = ''
     }
     window.addEventListener('message', hello)
@@ -170,6 +182,8 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
 
     createEffect(on(theme, (t) => send({ theme: surfaces[t], dark: t === 'dark' }), { defer: true }))
     createEffect(on(stored, show, { defer: true }))
+    createEffect(on(me, (me) => send({ me }), { defer: true }))
+    createEffect(on(notifying, (notifying) => send({ notifying }), { defer: true }))
     createEffect(on(clockOffset, (clock) => send({ clock }), { defer: true }))
     createEffect(on(active, (now, was) => {
       if (now && !was) { using = true; before = {}; mine = {}; step = undefined; leftAt = -Infinity }

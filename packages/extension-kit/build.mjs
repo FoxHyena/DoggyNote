@@ -27,12 +27,14 @@ function whereFrom(code, map) {
   return `dn.lines = ${JSON.stringify(lines)};`
 }
 
-/** `{ id, name, height, code }`, or throws an Error that says what to fix. `dev` keeps the code readable. */
+/** `{ id, name, height, permissions, code }`, or throws an Error that says what to fix. `dev` keeps the code readable. */
 export async function build(folder, { dev = false } = {}) {
   let about
   try { about = JSON.parse(await readFile(resolve(folder, 'extension.json'), 'utf8')) }
   catch (e) { throw new Error(`Could not read extension.json in ${folder}: ${e.message}`) }
   if (typeof about?.id !== 'string' || !about.id) throw new Error('extension.json needs an "id"')
+  const asks = about.permissions
+  if (asks !== undefined && !(Array.isArray(asks) && asks.every((p) => ['name', 'notify'].includes(p)))) throw new Error('"permissions" in extension.json can list "name" and "notify"')
   // Without symlinks, as esbuild names files, so errors say index.js and not a long way round to it.
   folder = await realpath(folder)
   const main = resolve(folder, String(about.main ?? 'index.js'))
@@ -53,5 +55,5 @@ export async function build(folder, { dev = false } = {}) {
   // Lets the browser's dev tools show your own files, when there's room for that too.
   const note = map && `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(map.contents).toString('base64')}`
   if (note && Buffer.byteLength(code + note) <= MAX) code += note
-  return { id: about.id, name: about.name ?? basename(folder), height: about.height, code }
+  return { id: about.id, name: about.name ?? basename(folder), height: about.height, ...(asks && { permissions: asks }), code }
 }

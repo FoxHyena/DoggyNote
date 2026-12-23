@@ -18,6 +18,7 @@ import { push } from './push.ts'
 import { realtime } from './realtime.ts'
 import { extensionFrames } from './extensionFrames.ts'
 import { extensions } from './extensions.ts'
+import { extensionNotify } from './extensionNotify.ts'
 import { clipper } from './clipper.ts'
 
 export type { Env } from './env.ts'
@@ -95,6 +96,7 @@ app.route('/', realtime)
 app.route('/', desktop)
 app.route('/', extensionFrames)
 app.route('/', extensions)
+app.route('/', extensionNotify)
 
 const authed = new Hono<AppEnv>()
 authed.use('*', requireUser)

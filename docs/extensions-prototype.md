@@ -77,7 +77,7 @@ Rule 11 in `CLAUDE.md` says uploaded files never run as pages. The one exception
 
 - **A separate address.** A second, small Worker (`apps/server/src/extensionHost.ts`) serves the pages, never the address that has the app or its API. Its code only reads published files, and it has no database, secrets or sessions. A page that escapes its frame still finds no one's session or boards there.
 - **Our page, their script.** An extension is one script file. The page around it is ours, so an extension can't bring markup that gets past Trusted Types (see 2 above). The frame stays sandboxed, without `allow-same-origin`.
-- **Approved once.** Later versions go live by themselves, so the friend building one isn't held up. That means trusting its owner, not each version. There are no permissions to ask for yet; when there are, a version that wants a new one should wait for an admin.
+- **Approved once.** Later versions go live by themselves, so the friend building one isn't held up. That means trusting its owner, not each version. What it may do beyond that (see who's using it, send notifications) an admin allows separately. A version that asks for something new goes live without it, so there's nothing to hold back.
 - **Off means off.** The Worker checks a marker file for every page it serves, so turning an extension off stops it without waiting for the app to notice.
 - **Addresses don't get reused.** Each version's address is the hash of its code, so a cached copy is never the wrong version.
 - Every other uploaded file is still only a download.
@@ -88,7 +88,21 @@ Its address ends in `oreothehyena.workers.dev`, like the app's old one. Browsers
 
 Not covered: view-only share links show the placeholder, not the extension.
 
+## Notifications at a saved time
+
+`dn.notify` (`extensionNotify.ts`) saves a time, and the server sends the notification. No extension code runs for it, so it works with DoggyNote closed.
+
+- **People choose it themselves, per card** ("Notify me"). The extension can't pick who is told, and isn't told who follows it.
+- **The page is never trusted with it.** The card passes on `dn.notify` only while it's in use, and limits how often: ten at once, then one every ten seconds. The server checks that the sender can edit the board and that an admin allowed it.
+- **Checked again as it's sent** (`followedCard`): the card and its board are still there, the person still follows it and can open it, and the extension is still on and allowed.
+- **The title is the extension's name**, so its text can't pass for DoggyNote or someone else.
+- **Cost:** two database writes, plus one for each person who follows the card.
+- **Not covered:** the Mac app has no push. People who can only view a board aren't offered it, because they have no card menu; the server would allow it.
+
 ## Running in the background (decided, not built)
+
+A saved time already covers "notify at 15:00". This is for what's left, such as a running timer shown while the card isn't on screen.
+
 
 For running timers and notifications, an extension on a board can ask to run in the background.
 
@@ -98,7 +112,7 @@ For running timers and notifications, an extension on a board can ask to run in 
 - **It can't change shared data.** Several people may be running the same code at once, so each change would be made several times. The same goes for an idle page: it can only show changes, not make them.
 - **DoggyNote open on another board:** the worker keeps running. macOS paused the test app's page while its window was covered. Tauri's `backgroundThrottling: "disabled"` should prevent that on macOS 14 and later, but it's untested, and so is its battery cost. Phones will still pause it.
 - **DoggyNote closed:** no extension code can run on that device. The server keeps the times the extension already asked for and sends the notification itself. It doesn't run extension code for this, because a saved time does the job. Running code there is a separate, later option (below).
-  - Phones and browsers can get these by web push (on iPhone, only once DoggyNote is on the Home Screen). None of this exists yet.
+  - Phones and browsers get these by web push (on iPhone, only once DoggyNote is on the Home Screen).
   - The Mac app quits when its window closes, so it would miss them. It would have to stay running in the menu bar, or use Apple's push service.
 - **One notification per person.** The same person may have DoggyNote open on several devices, so the server decides who has been told.
 

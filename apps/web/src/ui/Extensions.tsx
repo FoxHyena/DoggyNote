@@ -7,6 +7,9 @@ import { Icon } from './icons.tsx'
 import { SheetGrip } from './SheetGrip.tsx'
 import './agents.css'
 
+/** Said to the admin who allows it, so in terms of what it means for people. */
+const ASKS = { name: 'see the name of whoever is using it', notify: 'send notifications to people who choose “Notify me” on a card' } as const
+const inWords = (list: readonly (keyof typeof ASKS)[]) => list.map((p) => ASKS[p]).join(', and ')
 const day = (at: number) => new Date(at).toLocaleDateString()
 const when = (at: number) => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
@@ -27,6 +30,8 @@ export function Extensions(props: { onClose: () => void }) {
   onMount(() => { close.focus(); onCleanup(installModalKeys(scope, props.onClose, close)); void run() })
   const post = (path: string, json: object = {}) => run(() => api(`/api/extensions/${path}`, { method: 'POST', json }))
   const makeKey = () => run(async () => { setSecret((await api<{ token: string }>('/api/extension-key', { method: 'POST', json: {} })).token); setCopied(false) })
+  /** Asked for by the live version, and not allowed yet. */
+  const wants = (e: PublishedExtension) => (e.asks ?? []).filter((p) => !e.allowed?.includes(p))
   const status = (e: PublishedExtension) => e.state === 'waiting' ? admin() ? 'Waiting for your approval' : 'Waiting for an admin to approve it' : e.state === 'off' ? 'Turned off' : `Version ${e.version} is live`
 
   return <div class="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && props.onClose()}>
@@ -37,6 +42,7 @@ export function Extensions(props: { onClose: () => void }) {
       <Show when={list().length} fallback={<p class="agents-hint">Nothing published yet.</p>}>
         <For each={list()}>{(e) => <div class="agents-connection" data-testid={`extension-${e.id}`}>
           <div><strong>{e.name}</strong><small>{status(e)} · {e.mine ? 'yours' : e.owner ? `by @${e.owner}` : 'its owner has left'}</small>
+            <Show when={e.asks?.length}><small data-testid="extension-asks">{wants(e).length ? `Asks to ${inWords(wants(e))}${e.state === 'waiting' ? '' : admin() ? '. It runs without this until you allow it' : '. It runs without this until an admin allows it'}.` : `Can ${inWords(e.asks!)}.`}</small></Show>
             <Show when={(e.versions?.length ?? 0) > 1}>
               <select class="extension-version" aria-label={`Live version of ${e.name}`} disabled={busy()} onChange={async (ev) => { const menu = ev.currentTarget; await post(`${e.id}/live`, { version: Number(menu.value) }); menu.value = String(e.version) }}>
                 <For each={e.versions}>{(v) => <option value={v.version} selected={v.version === e.version}>{`Version ${v.version} · ${when(v.createdAt)}`}</option>}</For>
@@ -44,7 +50,8 @@ export function Extensions(props: { onClose: () => void }) {
             </Show>
           </div>
           <Show when={admin()}>
-            <button class={e.state === 'waiting' ? 'primary-btn' : 'bar-btn'} disabled={busy()} onClick={() => void post(`${e.id}/${e.state === 'on' ? 'off' : 'on'}`)}>{e.state === 'waiting' ? 'Approve' : e.state === 'off' ? 'Turn on' : 'Turn off'}</button>
+            <Show when={e.state === 'on' && wants(e).length}><button class="primary-btn" disabled={busy()} onClick={() => void post(`${e.id}/on`, { allow: e.asks! })}>Allow</button></Show>
+            <button class={e.state === 'waiting' ? 'primary-btn' : 'bar-btn'} disabled={busy()} onClick={() => void post(`${e.id}/${e.state === 'on' ? 'off' : 'on'}`, e.state === 'waiting' ? { allow: e.asks ?? [] } : {})}>{e.state === 'waiting' ? 'Approve' : e.state === 'off' ? 'Turn on' : 'Turn off'}</button>
           </Show>
         </div>}</For>
       </Show>

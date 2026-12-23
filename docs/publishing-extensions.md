@@ -25,6 +25,7 @@ Set `DOGGYNOTE_URL` to publish to another DoggyNote. To publish from CI or a hom
 
 - **`id`**: 2 to 40 small letters, digits or dashes, starting with a letter. It belongs to whoever published it first, and can't change.
 - **`name`** and **`height`** (60 to 800, 160 if left out). Changing them needs only a publish; cards already on a board keep the height they were added with.
+- **`permissions`**: what it needs an admin's OK for: `"name"`, `"notify"` or both ([what they do](building-extensions.md#asking-for-more)). A version that asks for something new goes live without it until an admin chooses **Allow** in **Account → Extensions**.
 - **`main`**: where the code starts (`index.js` if left out). With everything it imports it can be 1 MB.
 
 ## Looking after them

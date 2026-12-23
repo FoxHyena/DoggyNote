@@ -48,7 +48,10 @@ document.getElementById('app').append(button)
 | `dn.broadcast(message)` | Tell everyone else who has the card open, now. Never saved. |
 | `dn.onMessage = (message, from) => {}` | Messages from the others. `from` tells people apart, but isn't a name. |
 | `dn.now()` | The time, the same for everyone. |
-| `dn.version` | Which of these this copy of DoggyNote has. 1 today. |
+| `dn.me` | Who's using the card: `{ id, name }`, or `null`. [Needs allowing](#asking-for-more). |
+| `dn.notify(key, time, text)` | Notify the people who chose that, at a time. [Needs allowing](#asking-for-more). |
+| `dn.notifying` | True if this person chose it. |
+| `dn.version` | Which of these this copy of DoggyNote has. 2 today: the three above came with 2. |
 
 Your editor shows the same with completion, from `dn.d.ts`.
 
@@ -57,6 +60,32 @@ Your editor shows the same with completion, from `dn.d.ts`.
 - **Saving works only while someone is using the card.** That's from double-click until Escape or a click outside. A page that's only being watched can show changes, not make them.
 - **Two people saving the same name at once: the last one wins.** Different names never clash. So give each person or item a name of its own (`vote_a1`), and keep things that belong together in one value.
 - **A timer saves when it ends, not each second.** Save `{ endsAt: dn.now() + 60000 }` once, and have each screen work out what's left from `dn.now()`.
+
+## Asking for more
+
+Two things need an admin's OK. List them in `extension.json`:
+
+```json
+"permissions": ["name", "notify"]
+```
+
+The admin sees what you ask for when they approve the extension. If a later version asks for something new, it goes live without it until an admin chooses **Allow**. So always handle a "no". In the preview, everything you ask for is allowed.
+
+**`name`: who's using the card.** `dn.me` is `{ id, name }` on that person's own screen, and `null` when you may not know. The name can change; the `id` doesn't. Save it only if the card needs it: everyone who can open the board can read what's saved.
+
+**`notify`: notifications, even with DoggyNote closed.**
+
+```js
+const saved = await dn.notify('end', dn.now() + 60000, 'Time’s up')
+```
+
+- They reach only people who chose **Notify me** on that card: right-click it, or tap **More** on a phone. An extension can't choose for them. `dn.notifying` says whether this person did, so you can suggest it.
+- The same key replaces the earlier one. `dn.notify('end', null)` cancels it.
+- It works while the card is in use, like `dn.set`. `false` means it wasn't saved, such as offline, so say so on the card. `true` doesn't promise that anyone sees it.
+- Everything is checked again as it's sent. Nothing goes out if the card or its board was buried, the person lost access, or the extension was turned off.
+- The title is the extension's name. The text can be seen on a locked phone, so keep private things out of it.
+- At most 20 waiting per card, up to 30 days ahead, 200 characters each.
+- The Mac app can't show them. iPhones can once DoggyNote is on the Home Screen. "Notify me" is for people who can edit the board.
 
 ## Libraries and other files
 
@@ -100,7 +129,7 @@ The page is locked in, so that nobody has to read every version of your code bef
 - **No network.** No `fetch`, and no images, fonts or scripts from other addresses. Import them instead.
 - **No storage in the browser.** Use `dn.set`.
 - **No frames, workers, `eval`, popups or `confirm()`.** Markup with an `<iframe>`, `<script>` or `srcdoc` in it is refused, and so are `document.write` and `DOMParser`.
-- **It doesn't know who anyone is.**
+- **It doesn't know who anyone is,** unless an admin allows it to see the name of whoever is using it.
 - **32 KB and 64 values** saved per card. Live messages: 8 KB in 50 ms.
 - **At most 8 run at once** on a screen. Others show their summary. While you use one, the others pause.
 

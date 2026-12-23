@@ -64,7 +64,7 @@
       "id": "update",
       "title": "Publish a new version",
       "paragraphs": [
-        "Run the same command again. There's nothing to approve this time. In a new terminal, set your key again first.",
+        "Run the same command again. There's nothing to approve this time, unless it asks for a new permission: it then runs without that until an admin chooses Allow. In a new terminal, set your key again first.",
         "Open boards get the new version within a minute, and cards keep their saved values. Someone who is using the card at that moment gets it when they finish. So make sure new code can read what the old code saved."
       ],
       "code": ["pnpm extension:publish ../my-timer"]

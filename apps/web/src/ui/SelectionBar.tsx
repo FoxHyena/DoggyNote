@@ -26,6 +26,7 @@ import { duplicateSelection } from '../state/clipboard.ts'
 import { isConventionCard, refreshConventionNow } from '../state/conventions.ts'
 import { canMakeSyncedCopy, makeSyncedCopy } from '../state/synced.ts'
 import { Popover } from './Popover.tsx'
+import { NotifyMeMenuItem } from './NotifyMe.tsx'
 import { LabelsButton } from './Labels.tsx'
 import { cardObstacles, placeFloating } from './floatingPlacement.ts'
 
@@ -299,6 +300,7 @@ export function SelectionBar() {
                 </Show>
                 <Show when={canAlign()}><div class="selection-sheet-align" role="group" aria-label="Align selection" data-testid="align-selection"><For each={ALIGNMENTS}>{(a) => <IconButton testid={`align-${a.value}`} icon={ALIGN_ICONS[a.value]} label={a.label} onClick={() => { close(); alignSelection(a.value) }} />}</For></div></Show>
                 <Show when={writable() && isConventionCard(sole())}><button class="menu-item" role="menuitem" data-testid="refresh-convention" onClick={() => { close(); refreshConventionNow(sole()!.id) }}><Icon name="sync" />Refresh details</button></Show>
+                <NotifyMeMenuItem card={sole()} run={(act) => { close(); act() }} />
                 <Show when={sole()?.type === 'todo' && writable()}><TodoMenuItems card={sole() as Card<'todo'>} close={close} /></Show>
                 <Show when={canCreateAreaFromSelection()}><button class="menu-item" role="menuitem" data-testid="area-from-selection" onClick={() => { close(); createAreaFromSelection() }}>Create area from selection</button></Show>
                 <Show when={canDuplicate()}><button class="menu-item" role="menuitem" data-testid="duplicate-selection" onClick={() => { close(); duplicateSelection() }}><Icon name="duplicate" />Duplicate</button></Show>
