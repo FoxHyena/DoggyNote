@@ -16,6 +16,7 @@ export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 
  *    (as one value) whatever must change together. null or undefined removes one.
  *  - dn.broadcast(message): tell everyone else with this card open, now. Never saved. dn.onMessage gets theirs.
  *  - dn.now(): the time, the same for everyone.
+ *  - dn.me: who's using this copy. dn.notify(): a notification at a saved time. The card and the server check it; nothing here is a guard.
  * It also does the handshake, theme colours, Escape, pinch, where the focused field is, and reporting errors.
  */
 const BRIDGE = `
@@ -26,7 +27,7 @@ const own = new Map()
 let sets = 0
 const put = (k, v) => { if (v === null) delete dn.data[k]; else dn.data[k] = v }
 const dn = {
-  version: ${EXTENSION_BRIDGE}, data: {}, active: false, clock: 0, on: () => {}, onMessage: () => {}, send: (m) => { early.push(m) },
+  version: ${EXTENSION_BRIDGE}, data: {}, active: false, me: null, notifying: false, clock: 0, on: () => {}, onMessage: () => {}, send: (m) => { early.push(m) },
   now: () => Date.now() + dn.clock,
   set(values, summary) {
     const data = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v ?? null])), n = ++sets
@@ -35,7 +36,15 @@ const dn = {
     dn.on()
   },
   broadcast: (data) => dn.send({ type: 'live', data }),
+  // Always answers: false where it can't be done, such as in an app older than this page.
+  notify: (key, at, text) => new Promise((done) => {
+    if (dn.version < 2) return done(false)
+    asked.set(++asks, done)
+    dn.send({ type: 'notify', key, at: at == null ? null : Math.round(at), text, n: asks })
+  }),
 }
+const asked = new Map()
+let asks = 0
 addEventListener('message', (e) => {
   if (e.source !== parent || e.data?.dn !== 'init' || !e.ports[0]) return
   const port = e.ports[0]
@@ -45,7 +54,10 @@ addEventListener('message', (e) => {
   dn.version = Math.min(dn.version, e.data.version ?? 1)
   const take = (m) => {
     if ('live' in m) return dn.onMessage(m.live, m.from)
+    if ('answer' in m) { asked.get(m.answer)?.(m.ok === true); asked.delete(m.answer); return }
     if ('clock' in m) dn.clock = m.clock
+    if ('me' in m) dn.me = m.me
+    if ('notifying' in m) dn.notifying = m.notifying
     if (m.theme) for (const [k, v] of Object.entries(m.theme)) document.documentElement.style.setProperty('--' + k, v)
     if ('dark' in m) document.documentElement.style.colorScheme = m.dark ? 'dark' : 'light'
     if ('data' in m) {

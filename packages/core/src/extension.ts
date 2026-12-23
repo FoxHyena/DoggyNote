@@ -23,5 +23,9 @@ export function extensionTooBig(card: object, caps: { values: number; bytes: num
   return Object.keys(data).length > caps.values || JSON.stringify(data).length > caps.bytes
 }
 
+/** Notifications one card may have waiting, how far ahead, and how long the text may be. */
+export const EXTENSION_ALARMS = { waiting: 20, days: 30, text: 200 } as const
+export const ALARM_KEY = /^[a-zA-Z0-9_]{1,40}$/
+
 /** What `dn` can do (packages/extension-kit/dn.d.ts). Raise it with each addition, so an extension can check `dn.version`. */
-export const EXTENSION_BRIDGE = 1
+export const EXTENSION_BRIDGE = 2

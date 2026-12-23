@@ -15,6 +15,7 @@ import { LabelsPopover } from './Labels.tsx'
 import { openThread } from './CommentsPanel.tsx'
 import { Icon } from './icons.tsx'
 import { installMenu } from './menu.ts'
+import { NotifyMeMenuItem } from './NotifyMe.tsx'
 import { MoveToBoardMenuItem } from './MoveBoardPicker.tsx'
 import { SheetGrip } from './SheetGrip.tsx'
 
@@ -72,6 +73,7 @@ export function CardContextMenu(props: { point: ContextPoint; close: () => void 
             <Show when={writable() && isConventionCard(sole())}>
               <button class="menu-item" role="menuitem" data-testid="refresh-convention" onClick={() => run(() => refreshConventionNow(sole()!.id))}><Icon name="sync" size={18} />Refresh details</button>
             </Show>
+            <NotifyMeMenuItem card={sole()} run={run} />
             <button class="menu-item" role="menuitem" disabled={!canLabel()} onClick={() => setLabels(true)}><Icon name="label" size={18} />Labels</button>
             <button class="menu-item" role="menuitem" disabled={!sole() || sole()?.type === 'board'} onClick={() => run(() => openThread(card()!.id))}><Icon name="comment" size={18} />Comment</button>
             <Show when={canCreateAreaFromSelection()}><button class="menu-item" role="menuitem" data-testid="area-from-selection" onClick={() => run(() => { createAreaFromSelection() })}><Icon name="board" size={18} />Create area from selection</button></Show>

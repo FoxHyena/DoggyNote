@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { COPY } from '@doggynote/theme'
 import type { AppEnv, Env } from './env.ts'
 import { loadAccess } from './access.ts'
+import { followedCard } from './extensionCards.ts'
 import { fromB64url } from './crypto.ts'
 import { sendPush, vapidPublicKey, type PushDevice } from './webPush.ts'
 
@@ -22,28 +23,33 @@ const validKey = (value: unknown, bytes: number): value is string => {
   try { return typeof value === 'string' && value.length < 200 && fromB64url(value).length === bytes } catch { return false }
 }
 
-export type Scheduled = { id: string; userId: string; title: string; body: string; fireAt: number; /** Opened on click. Not sent if the person can no longer open it. */ boardId?: string }
+export type Scheduled = { id: string; userId: string; title: string; body: string; fireAt: number; /** Opened on click. Not sent if the person can no longer open it. */ boardId?: string; /** From an extension card. Sent only if that person still follows it. */ cardId?: string }
 
 /** Save a notification for its time. The same id again replaces the earlier one. */
-export async function scheduleNotification(env: Env, n: Scheduled) {
-  await env.DB.prepare(`INSERT INTO notifications (id,user_id,board_id,title,body,fire_at) VALUES (?1,?2,?3,?4,?5,?6)
-    ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id, board_id=excluded.board_id, title=excluded.title, body=excluded.body, fire_at=excluded.fire_at, attempts=0`)
-    .bind(n.id, n.userId, n.boardId ?? null, n.title.slice(0, 100), n.body.slice(0, 300), n.fireAt).run()
-  await env.NOTIFIER.get(env.NOTIFIER.idFromName('clock')).fetch('https://notifier/arm', { method: 'POST', body: String(n.fireAt) })
+export const scheduleNotification = (env: Env, n: Scheduled) => scheduleNotifications(env, [n])
+export async function scheduleNotifications(env: Env, list: Scheduled[]) {
+  if (!list.length) return
+  await env.DB.batch(list.map((n) => env.DB.prepare(`INSERT INTO notifications (id,user_id,board_id,title,body,fire_at,card_id) VALUES (?1,?2,?3,?4,?5,?6,?7)
+    ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id, board_id=excluded.board_id, card_id=excluded.card_id, title=excluded.title, body=excluded.body, fire_at=excluded.fire_at, attempts=0`)
+    .bind(n.id, n.userId, n.boardId ?? null, n.title.slice(0, 100), n.body.slice(0, 300), n.fireAt, n.cardId ?? null)))
+  await env.NOTIFIER.get(env.NOTIFIER.idFromName('clock')).fetch('https://notifier/arm', { method: 'POST', body: String(Math.min(...list.map((n) => n.fireAt))) })
 }
 
 /** Send the one notification that has waited longest, if its time has come. One at a time stays well inside the free plan's limits per run. */
 export async function sendNextDue(env: Env, now = Date.now()) {
-  const due = await env.DB.prepare('SELECT n.id,n.user_id,n.board_id,n.title,n.body,n.fire_at,n.attempts,u.is_admin FROM notifications n JOIN users u ON u.id=n.user_id WHERE n.fire_at<=?1 ORDER BY n.fire_at LIMIT 1').bind(now)
-    .first<{ id: string; user_id: string; board_id: string | null; title: string; body: string; fire_at: number; attempts: number; is_admin: number }>()
+  const due = await env.DB.prepare('SELECT n.id,n.user_id,n.board_id,n.title,n.body,n.fire_at,n.attempts,n.card_id,u.is_admin FROM notifications n JOIN users u ON u.id=n.user_id WHERE n.fire_at<=?1 ORDER BY n.fire_at LIMIT 1').bind(now)
+    .first<{ id: string; user_id: string; board_id: string | null; title: string; body: string; fire_at: number; attempts: number; card_id: string | null; is_admin: number }>()
   if (!due) return
   // Only this version: it may have been replaced with a later time while it was being sent.
   const done = () => env.DB.prepare('DELETE FROM notifications WHERE id=?1 AND fire_at=?2').bind(due.id, due.fire_at).run()
-  const allowed = !due.board_id || (await loadAccess(env.DB, { id: due.user_id, isAdmin: !!due.is_admin })).canRead(due.board_id)
+  // A card can have been moved, buried or turned off since, so it says which board it's on now.
+  const card = due.card_id ? await followedCard(env, due.card_id, due.user_id) : null
+  const board = due.card_id ? card?.boardId : due.board_id
+  const allowed = due.card_id && !card ? false : !board || (await loadAccess(env.DB, { id: due.user_id, isAdmin: !!due.is_admin })).canRead(board)
   if (!env.VAPID_KEY || !allowed) return void await done()
   const { results: devices } = await env.DB.prepare('SELECT d.endpoint,d.p256dh,d.auth FROM push_devices d JOIN sessions s ON s.token_hash=d.session_hash WHERE s.user_id=?1 AND s.expires_at>?2 ORDER BY d.created_at DESC LIMIT ?3')
     .bind(due.user_id, now, MAX_DEVICES).all<PushDevice>()
-  const message = { tag: due.id, title: due.title, body: due.body, board: due.board_id }
+  const message = { tag: due.id, title: due.title, body: due.body, board: board ?? null }
   const statuses = await Promise.all(devices.map((device) => sendPush(device, message, env.VAPID_KEY!, SITE)))
   for (const [i, status] of statuses.entries()) if (status === 404 || status === 410) await env.DB.prepare('DELETE FROM push_devices WHERE endpoint=?1').bind(devices[i].endpoint).run()
   // Try again only if it reached nobody, so no device is told twice.

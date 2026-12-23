@@ -15,10 +15,12 @@ export const isExtensionCard = (c: { type: string } | null | undefined) => c?.ty
 /** `state` and what follows come only with extensions this person looks after: their own, or any for an admin. */
 export type PublishedExtension = {
   id: string; name: string; height: number; url: string | null
+  /** Its code sends notifications, and this server can. */
+  notifies?: boolean
   state?: 'waiting' | 'on' | 'off'; mine?: boolean; owner?: string | null; version?: number
   versions?: { version: number; size: number; createdAt: number }[]
 }
-type Published = { enabled: boolean; extensions: PublishedExtension[]; key: { createdAt: number; expiresAt: number; lastUsedAt: number | null } | null }
+type Published = { enabled: boolean; extensions: PublishedExtension[]; key: { createdAt: number; expiresAt: number; lastUsedAt: number | null } | null; /** Cards this person is notified by. */ following?: string[] }
 
 const [published, setPublished] = createSignal<Published>()
 export { published }
@@ -37,6 +39,9 @@ export function extensionPage(id: string, testPage: string): string | null | und
   const list = published()
   return list && (list.extensions.find((e) => e.id === id)?.url ?? (testPages ? testPage : null))
 }
+
+export const extensionNotifies = (id: string) => !!published()?.extensions.find((e) => e.id === id)?.notifies
+export const isFollowing = (card: string) => !!published()?.following?.includes(card)
 
 /** Has a page to run, so using it means the others have to stop. */
 export const runsPage = (c: { type: string; content?: unknown } | null | undefined) => {
@@ -130,6 +135,8 @@ export function saveBudget(burst = 30, refillMs = 2000, gapMs = 200) {
     spend(now: number) { refill(now); tokens = Math.max(0, tokens - 1); last = now },
   }
 }
+/** Setting notifications, which costs more than a save and can reach people's phones. */
+export const alarms = saveBudget(10, 10_000, 0)
 /** One for the whole app: only one card is in use at a time. */
 export const saves = saveBudget()
 

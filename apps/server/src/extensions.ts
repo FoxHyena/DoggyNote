@@ -28,6 +28,13 @@ const enabled: MiddlewareHandler<AppEnv> = async (c, next) => {
 }
 const find = (c: Context<AppEnv>, id: string) => c.env.DB.prepare('SELECT * FROM extensions WHERE id=?1').bind(id).first<Row>()
 const running = (r: Row) => !!r.approved_at && !r.off_at
+/** Its name, if an admin has approved it and it isn't turned off. */
+export async function runningExtension(env: Env, id: string): Promise<{ name: string } | null> {
+  const row = env.EXTENSIONS_URL && await env.DB.prepare('SELECT * FROM extensions WHERE id=?1').bind(id).first<Row>()
+  return row && running(row) ? { name: row.name } : null
+}
+/** Only decides whether "Notify me" is offered. A minifier keeps the name, as `dn` comes from outside. */
+const usesNotify = (code: string) => /\bnotify\b/.test(code)
 const state = (r: Row) => (r.off_at ? 'off' : r.approved_at ? 'on' : 'waiting')
 
 /** What this person can add to a board, plus everything about the extensions they look after. */
@@ -36,10 +43,11 @@ extensions.get('/extensions', requireUser, async (c) => {
   const base = c.env.EXTENSIONS_URL
   if (!base) return c.json({ enabled: false, extensions: [], key: null })
   const me = c.get('user')
-  const [{ results: rows }, { results: versions }, key] = await Promise.all([
+  const [{ results: rows }, { results: versions }, key, { results: following }] = await Promise.all([
     c.env.DB.prepare('SELECT e.*, u.username FROM extensions e LEFT JOIN users u ON u.id=e.owner_id ORDER BY e.name').all<Row & { username: string | null }>(),
-    c.env.DB.prepare('SELECT extension_id, version, hash, size, created_at FROM extension_versions ORDER BY version DESC').all<{ extension_id: string; version: number; hash: string; size: number; created_at: number }>(),
+    c.env.DB.prepare('SELECT extension_id, version, hash, size, created_at, notifies FROM extension_versions ORDER BY version DESC').all<{ extension_id: string; version: number; hash: string; size: number; created_at: number; notifies: number }>(),
     c.env.DB.prepare('SELECT created_at, expires_at, last_used_at FROM extension_keys WHERE user_id=?1').bind(me.id).first<{ created_at: number; expires_at: number; last_used_at: number | null }>(),
+    c.env.DB.prepare('SELECT card_id FROM extension_followers WHERE user_id=?1').bind(me.id).all<{ card_id: string }>(),
   ])
   const list = rows.flatMap((r) => {
     const own = versions.filter((v) => v.extension_id === r.id), live = own.find((v) => v.version === r.live_version)
@@ -47,10 +55,11 @@ extensions.get('/extensions', requireUser, async (c) => {
     if (!running(r) && !mine && !me.isAdmin) return []
     return [{
       id: r.id, name: r.name, height: r.height, url: running(r) && live ? `${base}/x/${r.id}/${live.hash}` : null,
+      ...(running(r) && live?.notifies && c.env.VAPID_KEY && { notifies: true }),
       ...((mine || me.isAdmin) && { state: state(r), mine, owner: r.username, version: r.live_version, versions: own.map((v) => ({ version: v.version, size: v.size, createdAt: v.created_at })) }),
     }]
   })
-  return c.json({ enabled: true, extensions: list, key: key && { createdAt: key.created_at, expiresAt: key.expires_at, lastUsedAt: key.last_used_at } })
+  return c.json({ enabled: true, extensions: list, key: key && { createdAt: key.created_at, expiresAt: key.expires_at, lastUsedAt: key.last_used_at }, following: following.map((f) => f.card_id) })
 })
 
 /** Making a key replaces the one before it, so a lost key stops working. */
@@ -95,8 +104,8 @@ extensions.post('/extensions/:id/versions', enabled, async (c) => {
     c.env.DB.prepare(`INSERT INTO extensions (id,owner_id,name,height,created_at) VALUES (?1,?2,?3,?4,?5)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, height=excluded.height WHERE extensions.owner_id=excluded.owner_id`).bind(id, who.user_id, name, height, now),
     // Publishing the code that's already live changes nothing.
-    c.env.DB.prepare(`INSERT INTO extension_versions (extension_id,version,hash,size,created_at) SELECT id, COALESCE(${latest},0)+1, ?3, ?4, ?5 ${mine}
-      AND NOT EXISTS (SELECT 1 FROM extension_versions v WHERE v.extension_id=extensions.id AND v.version=extensions.live_version AND v.hash=?3)`).bind(id, who.user_id, hash, bytes.length, now),
+    c.env.DB.prepare(`INSERT INTO extension_versions (extension_id,version,hash,size,created_at,notifies) SELECT id, COALESCE(${latest},0)+1, ?3, ?4, ?5, ?6 ${mine}
+      AND NOT EXISTS (SELECT 1 FROM extension_versions v WHERE v.extension_id=extensions.id AND v.version=extensions.live_version AND v.hash=?3)`).bind(id, who.user_id, hash, bytes.length, now, usesNotify(body.code) ? 1 : 0),
     c.env.DB.prepare(`UPDATE extensions SET live_version=(SELECT MAX(version) FROM extension_versions WHERE extension_id=?1 AND hash=?3) WHERE id=?1 AND owner_id=?2`).bind(id, who.user_id, hash),
   ])
   const row = await find(c, id)

@@ -35,7 +35,7 @@ In **Account → Extensions**:
 - **Turn off** (admins): the page stops being served at once, and open boards drop it within a minute. Cards keep their saved values and show their last summary. New versions wait until it's turned back on.
 - **Lost a key?** Replacing it stops the old one. A key works for a year, can publish only its owner's extensions, and stops when they change their password.
 
-Approving an extension means trusting its owner with later versions too: nobody reviews those. The sandbox is what limits them.
+Approving an extension means trusting its owner with later versions too: nobody reviews those. It also lets the extension see the name of whoever is using it, and notify people who choose **Notify me** on its card. The sandbox is what limits the rest.
 
 ## Turning it on for a site
 

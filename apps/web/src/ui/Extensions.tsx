@@ -32,7 +32,7 @@ export function Extensions(props: { onClose: () => void }) {
   return <div class="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && props.onClose()}>
     <section ref={scope} class="dialog agents-dialog" role="dialog" aria-modal="true" aria-labelledby="extensions-title" data-testid="extensions" onKeyDown={(e) => e.stopPropagation()}><SheetGrip onDismiss={props.onClose} />
       <div class="agents-heading"><h2 id="extensions-title">Extensions</h2><button ref={close} class="icon-btn" aria-label="Close" onClick={props.onClose}><Icon name="close" /></button></div>
-      <p>Small apps that run inside a card. An admin approves each one once; new versions then go live by themselves.</p>
+      <p>Small apps that run inside a card. An admin approves each one once; new versions then go live by themselves. An approved extension can see the name of whoever is using it, and notify people who choose “Notify me” on its card.</p>
       <Show when={error()}><p role="alert" class="form-error">{error()}</p></Show>
       <Show when={list().length} fallback={<p class="agents-hint">Nothing published yet.</p>}>
         <For each={list()}>{(e) => <div class="agents-connection" data-testid={`extension-${e.id}`}>

@@ -6,7 +6,7 @@
  * - Saving and sending work only while the person is using the card (`dn.active`).
  */
 declare const dn: {
-  /** Which features this copy of DoggyNote has. 1 today. An installed Mac app can be behind the website. */
+  /** Which features this copy of DoggyNote has. 2 today: `me`, `notifying` and `notify` came with 2. An installed Mac app can be behind the website. */
   readonly version: number
   /** The values saved on this card, by name. */
   readonly data: Record<string, any>
@@ -34,6 +34,23 @@ declare const dn: {
   broadcast(message: unknown): void
   /** Runs for each message from someone else. `from` tells people apart, but isn't a name. */
   onMessage: (message: any, from: string) => void
+  /**
+   * Who's using this copy of the card. The name can change; the id doesn't.
+   * Null in an older Mac app, where `version` is 1.
+   */
+  readonly me: { id: string; name: string } | null
+  /** True if this person chose "Notify me" on this card. Only they can: right-click the card, or More on a phone. */
+  readonly notifying: boolean
+  /**
+   * Notify everyone who chose "Notify me" on this card, at a time, even with DoggyNote closed. The same key
+   * replaces the earlier one, and no time cancels it.
+   *
+   * At most 20 waiting on a card, up to 30 days ahead, 200 characters. The extension's name is the title.
+   *
+   * @returns false if it wasn't saved, such as offline. Say so on the card. True doesn't promise it's seen.
+   * @example await dn.notify('end', dn.now() + 60000, 'Time’s up')
+   */
+  notify(key: string, at: number | null, text?: string): Promise<boolean>
   /** The time in milliseconds, the same for everyone even if their clock is wrong. Use it for timers. */
   now(): number
 }

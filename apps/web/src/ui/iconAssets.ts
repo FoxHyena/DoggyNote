@@ -1,4 +1,6 @@
 // Official Phosphor SVGs only. Static imports keep unused icons out of the bundle.
+import bellSvg from '@phosphor-icons/core/regular/bell.svg?raw'
+import bellSlashSvg from '@phosphor-icons/core/regular/bell-slash.svg?raw'
 import traySvg from '@phosphor-icons/core/regular/tray.svg?raw'
 import arrowsLeftRightSvg from '@phosphor-icons/core/regular/arrows-left-right.svg?raw'
 import linkSimpleHorizontalBreakSvg from '@phosphor-icons/core/regular/link-simple-horizontal-break.svg?raw'
@@ -238,6 +240,8 @@ export const ICONS = {
   pawOutline: body(pawPrintSvg),
   starFilled: body(starFillSvg),
   pinFilled: body(pushPinFillSvg),
+  bell: body(bellSvg),
+  bellOff: body(bellSlashSvg),
 } as const
 
 export type IconName = keyof typeof ICONS
