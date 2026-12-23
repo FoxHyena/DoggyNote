@@ -39,7 +39,9 @@ Approving an extension means trusting its owner with later versions too: nobody 
 
 ## Turning it on for a site
 
-Off until `EXTENSIONS_URL` is set. Once, by the maintainer:
+On for notepad.dog: `EXTENSIONS_URL` is set in `apps/server/wrangler.toml`. To turn extensions off everywhere, remove that line (and its test) and release.
+
+For another site, once, by the maintainer:
 
 1. From `apps/server`, run `pnpm exec wrangler deploy -c wrangler.extensions.toml`. This creates the separate address, on the free plan.
 2. Set `EXTENSIONS_URL` under `[vars]` in `wrangler.toml` to the address it prints, without a trailing slash.

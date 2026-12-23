@@ -168,3 +168,11 @@ it('signing someone out everywhere, or recovering their account, stops their pub
   expect((await f.call('nobody', '/auth/reset', { token, password: 'new-password' })).status).toBe(200)
   expect((await f.call(second, '/extensions/hers/versions', code(1))).status).toBe(401)
 })
+
+it('is turned on at an address of its own, which the site and the Mac app both allow', () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const at = /^EXTENSIONS_URL = "(.+)"$/m.exec(read('../wrangler.toml'))?.[1]
+  expect(at).toMatch(/^https:\/\/doggynote-extensions\.[a-z0-9-]+\.workers\.dev$/)
+  // Anywhere this is missing, every extension is a blank card.
+  for (const file of ['../../web/public/_headers', '../../desktop/src-tauri/tauri.conf.json']) expect(read(file), file).toMatch(new RegExp(`frame-src[^;\\n]* ?${at}/x/`))
+})
