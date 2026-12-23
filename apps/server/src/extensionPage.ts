@@ -16,7 +16,7 @@ export const FRAME_CSP = "sandbox allow-scripts; default-src 'none'; script-src 
  *    (as one value) whatever must change together. null or undefined removes one.
  *  - dn.broadcast(message): tell everyone else with this card open, now. Never saved. dn.onMessage gets theirs.
  *  - dn.now(): the time, the same for everyone.
- *  - dn.me and dn.notify(): only where an admin allowed them. The card and the server both check; nothing here is a guard.
+ *  - dn.me: who's using this copy. dn.notify(): a notification at a saved time. The card and the server check it; nothing here is a guard.
  * It also does the handshake, theme colours, Escape, pinch, where the focused field is, and reporting errors.
  */
 const BRIDGE = `

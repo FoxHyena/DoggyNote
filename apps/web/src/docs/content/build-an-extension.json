@@ -126,9 +126,10 @@
         "// the same for everyone.",
         "dn.now()",
         "",
-        "// Who's using the card, and notifications.",
-        "// An admin has to allow these: see below.",
+        "// Who's using this copy: its id and name.",
         "dn.me",
+        "",
+        "// Notifications: see below.",
         "dn.notifying",
         "dn.notify('end', time, 'Time’s up')",
         "",
@@ -148,18 +149,15 @@
       "code": ["dn.set({ endsAt: dn.now() + 60000 })", "", "const left = dn.data.endsAt - dn.now()"]
     },
     {
-      "id": "permissions",
+      "id": "names-and-notifications",
       "title": "See names and send notifications",
       "paragraphs": [
-        "Both need an admin's OK, so list what you use in extension.json. The admin sees it when they approve your extension. If a later version asks for something new, it goes live without it until an admin allows it, so your code should handle a no. The preview allows everything.",
-        "With name, dn.me is the id and name of the person using the card. Without it, dn.me is null.",
-        "With notify, dn.notify saves a time and a text, and DoggyNote sends the notification even if it's closed. It goes only to people who chose Notify me on that card: right-click it, or tap More on a phone. The same key replaces the earlier one, and null as the time cancels it.",
+        "Every approved extension can do both.",
+        "dn.me is the id and name of the person using that copy of the card. It's null in an older Mac app, so handle that too. Everyone on the board can read what you save, so save a name only if the card needs it.",
+        "dn.notify saves a time and a text, and DoggyNote sends the notification even if it's closed. It goes only to people who chose Notify me on that card: right-click it, or tap More on a phone. The same key replaces the earlier one, and null as the time cancels it.",
         "It answers false if it wasn't saved, such as offline. Say so on the card. The Mac app can't show notifications, and iPhones only can once DoggyNote is on the Home Screen."
       ],
       "code": [
-        "// In extension.json:",
-        "// \"permissions\": [\"name\", \"notify\"]",
-        "",
         "const at = dn.now() + 60000",
         "const saved =",
         "  await dn.notify('end', at, 'Time’s up')",
@@ -251,7 +249,7 @@
       "paragraphs": [
         "Nobody reviews each version of your code, so the page it runs in is closed off instead.",
         "No network: fetch doesn't work, and neither do images, fonts or scripts from other addresses. Import them instead. No browser storage: save with dn.set.",
-        "No frames, workers, eval, popups or confirm(). HTML that contains an iframe, a script or srcdoc is refused, and so are document.write and DOMParser. It also can't find out who anyone is, unless an admin allows it to see names.",
+        "No frames, workers, eval, popups or confirm(). HTML that contains an iframe, a script or srcdoc is refused, and so are document.write and DOMParser. It can see who's using it, but it can't list the people on a board.",
         "A card can save 64 values and 32 KB in all. Live messages can be 8 KB in 50 milliseconds. At most 8 extensions run at once on a screen. The others show their saved text, and while you use one, the rest pause."
       ],
       "callout": {

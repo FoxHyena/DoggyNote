@@ -23,7 +23,7 @@ extensionNotify.post('/extension-cards/:card/notify', requireUser, async (c) => 
   if (typeof key !== 'string' || !ALARM_KEY.test(key)) return c.json({ error: 'The key can have letters, digits and _, 40 at most' }, 400)
   if (at !== null && (typeof at !== 'number' || !Number.isInteger(at) || at <= now || at > now + EXTENSION_ALARMS.days * 86_400_000)) return c.json({ error: `The time has to be in the next ${EXTENSION_ALARMS.days} days` }, 400)
   if (at !== null && (!text || text.length > EXTENSION_ALARMS.text)) return c.json({ error: `The text needs 1 to ${EXTENSION_ALARMS.text} characters` }, 400)
-  const card = await extensionCard(c.env, id, 'notify')
+  const card = c.env.VAPID_KEY ? await extensionCard(c.env, id) : null
   if (!card || !(await loadAccess(c.env.DB, me)).canEdit(card.boardId)) return c.json({ error: 'This card can’t send notifications' }, 403)
   const mine = `ext:${id}:${key}:`
   if (at === null) {
@@ -58,7 +58,7 @@ extensionNotify.post('/extension-cards/:card/follow', requireUser, async (c) => 
     ])
     return c.json({ ok: true })
   }
-  const card = await extensionCard(c.env, id, 'notify')
+  const card = c.env.VAPID_KEY ? await extensionCard(c.env, id) : null
   if (on !== true || !card || !(await loadAccess(c.env.DB, me)).canRead(card.boardId)) return c.json({ error: 'This card can’t send notifications' }, 403)
   await c.env.DB.prepare('INSERT INTO extension_followers (card_id,user_id) VALUES (?1,?2) ON CONFLICT DO NOTHING').bind(id, me.id).run()
   const { results: waiting } = await c.env.DB.prepare('SELECT key,text,fire_at FROM extension_alarms WHERE card_id=?1 AND fire_at>?2').bind(id, Date.now()).all<Alarm>()

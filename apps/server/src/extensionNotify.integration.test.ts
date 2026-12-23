@@ -6,7 +6,7 @@ import { b64url, sha256Hex } from './crypto.ts'
 import type { Env } from './env.ts'
 import { sendNextDue } from './push.ts'
 
-// What an extension may do once an admin allows it, and who its notifications reach.
+// Notifications from an approved extension: who can set them, and who they reach.
 // Rex is an admin and owns the board. Fido publishes the extension and can edit; Luna can only look; Bella isn't on it.
 
 afterEach(() => vi.unstubAllGlobals())
@@ -52,10 +52,9 @@ async function fixture() {
   } as unknown as Env
   const call = async (who: string, path: string, json?: object) => app.request(`https://notepad.dog/api${path}`, { method: json ? 'POST' : 'GET', headers: { authorization: `Bearer ${who}`, 'content-type': 'application/json' }, ...(json && { body: JSON.stringify(json) }) }, env)
   const { token } = await (await call('fido', '/extension-key', {})).json() as { token: string }
-  const publish = async (permissions?: unknown, code = '/* 1 */') => (await call(token, '/extensions/timer/versions', { name: 'Timer', code, permissions }))
-  const allow = (list?: string[]) => call('rex', '/extensions/timer/on', list ? { allow: list } : {})
-  type Listed = { can?: string[]; asks?: string[]; allowed?: string[]; version?: number }
-  const list = async (who: string) => await (await call(who, '/extensions')).json() as { extensions: Listed[]; following: string[] }
+  const publish = (code = 'dn.notify()') => call(token, '/extensions/timer/versions', { name: 'Timer', code })
+  const approve = () => call('rex', '/extensions/timer/on', {})
+  const list = async (who: string) => await (await call(who, '/extensions')).json() as { extensions: { notifies?: boolean }[]; following: string[] }
   const notify = (who: string, json: object, card = 'card') => call(who, `/extension-cards/${card}/notify`, json)
   const follow = (who: string, on = true, card = 'card') => call(who, `/extension-cards/${card}/follow`, { on })
   /** Who has a notification waiting, and what it says. */
@@ -71,52 +70,49 @@ async function fixture() {
     return told
   }
   const sendAll = async (at: number) => { while (sql.prepare('SELECT 1 FROM notifications WHERE fire_at<=?').get(at)) await sendNextDue(env, at) }
-  return { sql, env, call, publish, allow, list, notify, follow, waiting, devices, sendAll, alarms }
+  return { sql, env, call, publish, approve, list, notify, follow, waiting, devices, sendAll, alarms }
 }
-/** Published, allowed, on the board. */
+/** Published, approved, on the board. */
 async function ready() {
   const f = await fixture()
-  await f.publish(['notify'])
-  await f.allow(['notify'])
+  await f.publish()
+  await f.approve()
   return f
 }
 const soon = () => Date.now() + 10 * MINUTE
 
-it('can do only what its version asks for and an admin has allowed', async () => {
-  const f = await fixture()
-  for (const wrong of ['notify', ['email'], [1], { 0: 'name' }]) expect((await f.publish(wrong)).status, JSON.stringify(wrong)).toBe(400)
-  await f.publish(['notify', 'name'])
-  expect((await f.list('rex')).extensions).toMatchObject([{ asks: ['name', 'notify'], allowed: [] }])
-  // What the admin saw, not everything it asks for by now.
-  await f.allow(['name'])
-  expect((await f.list('luna')).extensions[0]).toMatchObject({ can: ['name'] })
-  expect((await f.list('luna')).extensions[0]).not.toHaveProperty('asks')
-  expect((await f.allow(['email'])).status).toBe(400)
-  expect((await f.call('fido', '/extensions/timer/on', { allow: ['notify'] })).status).toBe(403)
-  // Off and on again changes nothing.
+it('needs nothing but approval, and stops when it is turned off', async () => {
+  const f = await fixture(), good = { key: 'a', at: soon(), text: 'x' }
+  await f.publish()
+  for (const path of ['notify', 'follow']) expect((await f.call('rex', `/extension-cards/card/${path}`, { ...good, on: true })).status, `${path}, waiting`).toBe(403)
+  await f.approve()
+  expect((await f.notify('fido', good)).status).toBe(200)
+  expect((await f.follow('luna')).status).toBe(200)
   await f.call('rex', '/extensions/timer/off', {})
-  expect((await f.list('rex')).extensions[0]).not.toHaveProperty('can')
-  await f.allow()
-  expect((await f.list('luna')).extensions[0]!.can).toEqual(['name'])
-  // A version that no longer asks loses it.
-  await f.publish([], '/* 2 */')
-  expect((await f.list('luna')).extensions[0]).not.toHaveProperty('can')
+  expect((await f.notify('fido', good)).status).toBe(403)
+  expect((await f.follow('rex')).status).toBe(403)
+  // Stopping always works.
+  expect((await f.follow('luna', false)).status).toBe(200)
+  await f.approve()
+  // Without a key for notifications, there are none.
+  delete f.env.VAPID_KEY
+  expect((await f.notify('fido', good)).status).toBe(403)
+  expect((await f.follow('luna')).status).toBe(403)
 })
 
-it('puts a version that asks for something new live without it, until an admin allows it', async () => {
+it('says which extensions send notifications, going by the live version’s code', async () => {
   const f = await fixture()
-  await f.publish()
-  await f.allow([])
-  // The same code: only what it asks for changed, and that's still a new version.
-  expect(await (await f.publish(['notify'])).json()).toEqual({ id: 'timer', version: 2, state: 'on', waiting: ['notify'] })
-  expect((await f.list('luna')).extensions[0]).not.toHaveProperty('can')
-  expect((await f.follow('rex')).status).toBe(403)
-  await f.allow(['notify'])
-  expect((await f.list('luna')).extensions[0]!.can).toEqual(['notify'])
-  expect(await (await f.publish(['notify'])).json()).toEqual({ id: 'timer', version: 2, state: 'on' })
-  // Without a key for notifications, nothing is offered.
+  const notifies = async () => (await f.list('luna')).extensions[0]?.notifies
+  await f.publish('dn.notify("end", 5, "x")')
+  expect(await notifies()).toBeUndefined() // Not approved, so not listed.
+  await f.approve()
+  expect(await notifies()).toBe(true)
+  await f.publish('if (dn.notifying) dn.on()') // Only reads it.
+  expect(await notifies()).toBeUndefined()
+  await f.call('fido', '/extensions/timer/live', { version: 1 })
+  expect(await notifies()).toBe(true)
   delete f.env.VAPID_KEY
-  expect((await f.list('luna')).extensions[0]).not.toHaveProperty('can')
+  expect(await notifies()).toBeUndefined()
 })
 
 it('tells only the people who asked, at the saved time', async () => {
@@ -170,7 +166,6 @@ it.each([
   ['the card moved to a board they can’t open', "UPDATE objects SET data=json_set(data,'$.boardId','yard') WHERE id='card'"],
   ['they lost access', "UPDATE board_grants SET revoked_at=1 WHERE user_id='luna'"],
   ['the extension was turned off', "UPDATE extensions SET off_at=1"],
-  ['an admin took the permission back', "UPDATE extensions SET allowed='[]'"],
   ['they stopped following', "DELETE FROM extension_followers"],
 ])('sends nothing when %s by then', async (_, change) => {
   const f = await ready(), told = await f.devices(), at = soon()

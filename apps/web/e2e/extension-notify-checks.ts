@@ -10,15 +10,14 @@ set.textContent = 'Remind'; stop.textContent = 'Cancel'
 set.style.minHeight = stop.style.minHeight = '44px'
 set.onclick = async () => { said.textContent = await dn.notify('walk', dn.now() + 3000.5, 'Time for a walk') ? 'Reminder set' : 'Not set' }
 stop.onclick = async () => { said.textContent = await dn.notify('walk', null) ? 'Cancelled' : 'Not cancelled' }
-dn.on = () => { who.textContent = dn.me ? 'Hello ' + dn.me.name : 'Hello whoever you are'; bell.textContent = dn.notifying ? 'You’ll be told' : 'You won’t be told' }
+dn.on = () => { who.textContent = 'Hello ' + dn.me?.name; bell.textContent = dn.notifying ? 'You’ll be told' : 'You won’t be told' }
 document.getElementById('app').append(who, bell, set, ' ', stop, said)`
 
 export const inside = (page: Page) => page.frameLocator('[data-testid=extension-frame]')
-export async function publish(page: Page, id: string, permissions: string[], code = CODE) {
+export async function publish(page: Page, id: string, code = CODE) {
   const { token } = await (await page.request.post('/api/extension-key', { data: {} })).json() as { token: string }
-  const res = await page.request.post(`/api/extensions/${id}/versions`, { headers: { authorization: `Bearer ${token}` }, data: { name: 'Walkies', height: 200, code, permissions } })
+  const res = await page.request.post(`/api/extensions/${id}/versions`, { headers: { authorization: `Bearer ${token}` }, data: { name: 'Walkies', height: 200, code } })
   expect(res.status()).toBe(201)
-  return await res.json() as { version: number; waiting?: string[] }
 }
 export const newId = () => `walkies-${crypto.randomUUID().slice(0, 8)}`
 export async function cardFor(page: Page, id: string) {
@@ -27,19 +26,21 @@ export async function cardFor(page: Page, id: string) {
   await expect(inside(page).getByRole('button', { name: 'Remind' })).toBeVisible()
 }
 
-/** Approve it knowing what it asks for, choose to be told, and get the notification. `press` clicks or taps. */
+/** Approve it, choose to be told, and get the notification. `press` clicks or taps. */
 export async function walk(page: Page, service: Awaited<ReturnType<typeof pushService>>, by: { press: (testid: string) => Promise<void>; menu: () => Promise<void>; use: () => Promise<void>; shot?: (name: string) => Promise<void> }) {
   const id = newId()
   await freshBoard(page)
-  await publish(page, id, ['notify', 'name'])
+  await publish(page, id)
   await by.press('account')
   await by.press('manage-extensions')
   const row = page.getByTestId(`extension-${id}`)
-  await expect(row).toContainText('Asks to see the name of whoever is using it, and send notifications to people who choose “Notify me” on a card.')
-  await row.scrollIntoViewIfNeeded()
+  await expect(page.getByTestId('extensions')).toContainText('An approved extension can see the name of whoever is using it, and notify people who choose “Notify me” on its card.')
+  await expect(row).toContainText('Waiting for your approval')
+  // Once it has slid in.
+  if (by.shot) await page.getByTestId('extensions').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
   await by.shot?.('approve')
   await row.getByRole('button', { name: 'Approve' }).click()
-  await expect(row).toContainText('Can see the name')
+  await expect(row).toContainText('Version 1 is live')
   await page.keyboard.press('Escape')
   await cardFor(page, id)
   await expect(inside(page).getByText('Hello rex')).toBeVisible()

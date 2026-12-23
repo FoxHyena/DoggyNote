@@ -1,6 +1,5 @@
--- What an extension asks for (per version) and what an admin has allowed. It can do only what's in both.
-ALTER TABLE extension_versions ADD COLUMN permissions TEXT NOT NULL DEFAULT '[]';
-ALTER TABLE extensions ADD COLUMN allowed TEXT NOT NULL DEFAULT '[]';
+-- Whether a version's code uses dn.notify, so "Notify me" shows only on cards that may notify.
+ALTER TABLE extension_versions ADD COLUMN notifies INTEGER NOT NULL DEFAULT 0;
 -- Times an extension card asked for. Kept apart from the notifications they become, so someone who
 -- turns notifications on later still gets the ones already set.
 CREATE TABLE extension_alarms (

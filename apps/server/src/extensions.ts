@@ -1,5 +1,4 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
-import { extensionPermissions, type ExtensionPermission } from '@doggynote/core'
 import type { AppEnv, Env } from './env.ts'
 import { requireAdmin, requireUser } from './auth.ts'
 import { randomToken, sha256Hex } from './crypto.ts'
@@ -18,7 +17,7 @@ const KEEP = 20
 const KEY_DAYS = 365
 const ID = /^[a-z][a-z0-9-]{1,39}$/
 
-type Row = { id: string; owner_id: string | null; name: string; height: number; live_version: number; approved_at: number | null; off_at: number | null; created_at: number; allowed: string }
+type Row = { id: string; owner_id: string | null; name: string; height: number; live_version: number; approved_at: number | null; off_at: number | null; created_at: number }
 
 export const extensions = new Hono<AppEnv>()
 
@@ -29,15 +28,13 @@ const enabled: MiddlewareHandler<AppEnv> = async (c, next) => {
 }
 const find = (c: Context<AppEnv>, id: string) => c.env.DB.prepare('SELECT * FROM extensions WHERE id=?1').bind(id).first<Row>()
 const running = (r: Row) => !!r.approved_at && !r.off_at
-const listed = (json: string | null | undefined): ExtensionPermission[] => { try { return extensionPermissions(JSON.parse(json ?? '[]')) ?? [] } catch { return [] } }
-/** What it can do now: what its live version asks for and an admin allowed. */
-const granted = (r: Row, asks: string | null | undefined, env: Pick<Env, 'VAPID_KEY'>) => listed(asks).filter((p) => listed(r.allowed).includes(p) && (p !== 'notify' || !!env.VAPID_KEY))
-/** Whether this extension is running and may do this. */
-export async function extensionMay(env: Env, id: string, permission: ExtensionPermission): Promise<{ name: string } | null> {
-  if (!env.EXTENSIONS_URL) return null
-  const row = await env.DB.prepare('SELECT e.*, v.permissions FROM extensions e JOIN extension_versions v ON v.extension_id=e.id AND v.version=e.live_version WHERE e.id=?1').bind(id).first<Row & { permissions: string }>()
-  return row && running(row) && granted(row, row.permissions, env).includes(permission) ? { name: row.name } : null
+/** Its name, if an admin has approved it and it isn't turned off. */
+export async function runningExtension(env: Env, id: string): Promise<{ name: string } | null> {
+  const row = env.EXTENSIONS_URL && await env.DB.prepare('SELECT * FROM extensions WHERE id=?1').bind(id).first<Row>()
+  return row && running(row) ? { name: row.name } : null
 }
+/** Only decides whether "Notify me" is offered. A minifier keeps the name, as `dn` comes from outside. */
+const usesNotify = (code: string) => /\bnotify\b/.test(code)
 const state = (r: Row) => (r.off_at ? 'off' : r.approved_at ? 'on' : 'waiting')
 
 /** What this person can add to a board, plus everything about the extensions they look after. */
@@ -48,7 +45,7 @@ extensions.get('/extensions', requireUser, async (c) => {
   const me = c.get('user')
   const [{ results: rows }, { results: versions }, key, { results: following }] = await Promise.all([
     c.env.DB.prepare('SELECT e.*, u.username FROM extensions e LEFT JOIN users u ON u.id=e.owner_id ORDER BY e.name').all<Row & { username: string | null }>(),
-    c.env.DB.prepare('SELECT extension_id, version, hash, size, created_at, permissions FROM extension_versions ORDER BY version DESC').all<{ extension_id: string; version: number; hash: string; size: number; created_at: number; permissions: string }>(),
+    c.env.DB.prepare('SELECT extension_id, version, hash, size, created_at, notifies FROM extension_versions ORDER BY version DESC').all<{ extension_id: string; version: number; hash: string; size: number; created_at: number; notifies: number }>(),
     c.env.DB.prepare('SELECT created_at, expires_at, last_used_at FROM extension_keys WHERE user_id=?1').bind(me.id).first<{ created_at: number; expires_at: number; last_used_at: number | null }>(),
     c.env.DB.prepare('SELECT card_id FROM extension_followers WHERE user_id=?1').bind(me.id).all<{ card_id: string }>(),
   ])
@@ -56,11 +53,10 @@ extensions.get('/extensions', requireUser, async (c) => {
     const own = versions.filter((v) => v.extension_id === r.id), live = own.find((v) => v.version === r.live_version)
     const mine = r.owner_id === me.id
     if (!running(r) && !mine && !me.isAdmin) return []
-    const can = running(r) ? granted(r, live?.permissions, c.env) : [], asks = listed(live?.permissions)
     return [{
       id: r.id, name: r.name, height: r.height, url: running(r) && live ? `${base}/x/${r.id}/${live.hash}` : null,
-      ...(can.length && { can }),
-      ...((mine || me.isAdmin) && { state: state(r), mine, owner: r.username, version: r.live_version, ...(asks.length && { asks, allowed: listed(r.allowed) }), versions: own.map((v) => ({ version: v.version, size: v.size, createdAt: v.created_at })) }),
+      ...(running(r) && live?.notifies && c.env.VAPID_KEY && { notifies: true }),
+      ...((mine || me.isAdmin) && { state: state(r), mine, owner: r.username, version: r.live_version, versions: own.map((v) => ({ version: v.version, size: v.size, createdAt: v.created_at })) }),
     }]
   })
   return c.json({ enabled: true, extensions: list, key: key && { createdAt: key.created_at, expiresAt: key.expires_at, lastUsedAt: key.last_used_at }, following: following.map((f) => f.card_id) })
@@ -88,13 +84,11 @@ extensions.post('/extensions/:id/versions', enabled, async (c) => {
   const id = c.req.param('id')
   if (!ID.test(id)) return c.json({ error: 'The id needs 2 to 40 small letters, digits or dashes, starting with a letter' }, 400)
   if (Number(c.req.header('content-length') ?? 0) > MAX_CODE * 2) return c.json({ error: 'The code can be 1 MB at most' }, 413)
-  const body = await c.req.json<{ name?: unknown; height?: unknown; code?: unknown; permissions?: unknown }>().catch(() => null)
+  const body = await c.req.json<{ name?: unknown; height?: unknown; code?: unknown }>().catch(() => null)
   const name = typeof body?.name === 'string' ? body.name.trim() : ''
   if (!name || name.length > 60 || /[\p{Cc}]/u.test(name)) return c.json({ error: 'The name needs 1 to 60 characters on one line' }, 400)
   const height = body?.height ?? 160
   if (typeof height !== 'number' || !Number.isInteger(height) || height < 60 || height > 800) return c.json({ error: 'The height needs to be a whole number from 60 to 800' }, 400)
-  const asks = extensionPermissions(body?.permissions ?? [])
-  if (!asks) return c.json({ error: 'permissions can list "name" and "notify"' }, 400)
   if (typeof body?.code !== 'string' || !body.code.trim()) return c.json({ error: 'There is no code to publish' }, 400)
   const bytes = new TextEncoder().encode(body.code)
   if (bytes.length > MAX_CODE) return c.json({ error: 'The code can be 1 MB at most' }, 413)
@@ -110,16 +104,14 @@ extensions.post('/extensions/:id/versions', enabled, async (c) => {
     c.env.DB.prepare(`INSERT INTO extensions (id,owner_id,name,height,created_at) VALUES (?1,?2,?3,?4,?5)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, height=excluded.height WHERE extensions.owner_id=excluded.owner_id`).bind(id, who.user_id, name, height, now),
     // Publishing the code that's already live changes nothing.
-    c.env.DB.prepare(`INSERT INTO extension_versions (extension_id,version,hash,size,created_at,permissions) SELECT id, COALESCE(${latest},0)+1, ?3, ?4, ?5, ?6 ${mine}
-      AND NOT EXISTS (SELECT 1 FROM extension_versions v WHERE v.extension_id=extensions.id AND v.version=extensions.live_version AND v.hash=?3 AND v.permissions=?6)`).bind(id, who.user_id, hash, bytes.length, now, JSON.stringify(asks)),
-    c.env.DB.prepare(`UPDATE extensions SET live_version=(SELECT MAX(version) FROM extension_versions WHERE extension_id=?1 AND hash=?3 AND permissions=?4) WHERE id=?1 AND owner_id=?2`).bind(id, who.user_id, hash, JSON.stringify(asks)),
+    c.env.DB.prepare(`INSERT INTO extension_versions (extension_id,version,hash,size,created_at,notifies) SELECT id, COALESCE(${latest},0)+1, ?3, ?4, ?5, ?6 ${mine}
+      AND NOT EXISTS (SELECT 1 FROM extension_versions v WHERE v.extension_id=extensions.id AND v.version=extensions.live_version AND v.hash=?3)`).bind(id, who.user_id, hash, bytes.length, now, usesNotify(body.code) ? 1 : 0),
+    c.env.DB.prepare(`UPDATE extensions SET live_version=(SELECT MAX(version) FROM extension_versions WHERE extension_id=?1 AND hash=?3) WHERE id=?1 AND owner_id=?2`).bind(id, who.user_id, hash),
   ])
   const row = await find(c, id)
   if (!row || row.owner_id !== who.user_id) return c.json({ error: 'Someone else already uses that id. Choose another.' }, 403)
   await prune(c.env, id, row.live_version)
-  // Live already, but without anything new it asks for.
-  const waiting = asks.filter((p) => !listed(row.allowed).includes(p))
-  return c.json({ id, version: row.live_version, state: state(row), ...(row.approved_at && waiting.length && { waiting }) }, 201)
+  return c.json({ id, version: row.live_version, state: state(row) }, 201)
 })
 
 async function prune(env: Env, id: string, live: number) {
@@ -130,17 +122,12 @@ async function prune(env: Env, id: string, live: number) {
   await env.BUCKET.delete(gone.filter((v) => !kept.has(v.hash)).map((v) => codeKey(id, v.hash))).catch(() => console.warn('[extensions] cleanup_failed'))
 }
 
-/**
- * Approve it once, or turn it back on. Later versions then go live by themselves.
- * `allow` is what the admin was shown it asks for, so something added since isn't allowed unseen.
- */
+/** Approve it once, or turn it back on. Later versions then go live by themselves. */
 extensions.post('/extensions/:id/on', requireUser, enabled, requireAdmin, async (c) => {
   const row = await find(c, c.req.param('id'))
   if (!row) return c.json({ error: 'Extension not found' }, 404)
-  const { allow } = await c.req.json<{ allow?: unknown }>().catch(() => ({ allow: undefined })), allowed = allow === undefined ? null : extensionPermissions(allow)
-  if (allow !== undefined && !allowed) return c.json({ error: 'Unknown permission' }, 400)
   await c.env.BUCKET.put(onKey(row.id), 'on')
-  await c.env.DB.prepare('UPDATE extensions SET approved_at=COALESCE(approved_at,?2), off_at=NULL, allowed=COALESCE(?3,allowed) WHERE id=?1').bind(row.id, Date.now(), allowed && JSON.stringify(allowed)).run()
+  await c.env.DB.prepare('UPDATE extensions SET approved_at=COALESCE(approved_at,?2), off_at=NULL WHERE id=?1').bind(row.id, Date.now()).run()
   return c.json({ ok: true })
 })
 /** Stops it for everyone: the separate address refuses its page at once. */

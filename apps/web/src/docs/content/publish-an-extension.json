@@ -20,7 +20,8 @@
       "title": "How publishing works",
       "paragraphs": [
         "One command sends your code to the site. The first time, an admin has to approve the extension. After that, every new version you publish goes live by itself.",
-        "So an admin who approves it is trusting you with later versions too. What limits an extension is the closed-off page it runs in, not a review."
+        "So an admin who approves it is trusting you with later versions too. What limits an extension is the closed-off page it runs in, not a review.",
+        "An approved extension can see the name of whoever is using it, and notify people who choose Notify me on its card."
       ],
       "links": [{ "label": "What an extension can't do", "href": "/docs/build-an-extension#limits" }]
     },
@@ -64,7 +65,7 @@
       "id": "update",
       "title": "Publish a new version",
       "paragraphs": [
-        "Run the same command again. There's nothing to approve this time, unless it asks for a new permission: it then runs without that until an admin chooses Allow. In a new terminal, set your key again first.",
+        "Run the same command again. There's nothing to approve this time. In a new terminal, set your key again first.",
         "Open boards get the new version within a minute, and cards keep their saved values. Someone who is using the card at that moment gets it when they finish. So make sure new code can read what the old code saved."
       ],
       "code": ["pnpm extension:publish ../my-timer"]

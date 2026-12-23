@@ -1,5 +1,5 @@
 import { createSignal, type Accessor } from 'solid-js'
-import { EXTENSION_FRAME, type ExtensionPermission, type RoomEvent } from '@doggynote/core'
+import { EXTENSION_FRAME, type RoomEvent } from '@doggynote/core'
 import { api } from './api.ts'
 
 // Cards that run a sandboxed page (docs/extensions-prototype.md). On where the server has
@@ -15,9 +15,8 @@ export const isExtensionCard = (c: { type: string } | null | undefined) => c?.ty
 /** `state` and what follows come only with extensions this person looks after: their own, or any for an admin. */
 export type PublishedExtension = {
   id: string; name: string; height: number; url: string | null
-  /** What it may do now: it asked, and an admin allowed it. */
-  can?: ExtensionPermission[]
-  asks?: ExtensionPermission[]; allowed?: ExtensionPermission[]
+  /** Its code sends notifications, and this server can. */
+  notifies?: boolean
   state?: 'waiting' | 'on' | 'off'; mine?: boolean; owner?: string | null; version?: number
   versions?: { version: number; size: number; createdAt: number }[]
 }
@@ -41,7 +40,7 @@ export function extensionPage(id: string, testPage: string): string | null | und
   return list && (list.extensions.find((e) => e.id === id)?.url ?? (testPages ? testPage : null))
 }
 
-export const extensionCan = (id: string, permission: ExtensionPermission) => !!published()?.extensions.find((e) => e.id === id)?.can?.includes(permission)
+export const extensionNotifies = (id: string) => !!published()?.extensions.find((e) => e.id === id)?.notifies
 export const isFollowing = (card: string) => !!published()?.following?.includes(card)
 
 /** Has a page to run, so using it means the others have to stop. */

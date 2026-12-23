@@ -1,5 +1,5 @@
 import { api } from './api.ts'
-import { alarms, extensionCan, kit, loadPublished } from './extensionFrames.ts'
+import { alarms, kit, loadPublished } from './extensionFrames.ts'
 import { pushState, turnOnPush } from './push.ts'
 import { showToast } from './toast.ts'
 
@@ -9,8 +9,7 @@ import { showToast } from './toast.ts'
 const path = (card: string, what: string) => `/api/extension-cards/${encodeURIComponent(card)}/${what}`
 
 /** Returns what went wrong, for whoever looks after the extension, or nothing. */
-export async function setNotification(card: string, extension: string, key: unknown, at: unknown, text: unknown): Promise<string | undefined> {
-  if (!extensionCan(extension, 'notify')) return 'dn.notify did nothing: add "notify" to permissions in extension.json, and an admin has to allow it.'
+export async function setNotification(card: string, key: unknown, at: unknown, text: unknown): Promise<string | undefined> {
   const now = performance.now()
   if (alarms.wait(now)) return 'dn.notify was called too often.'
   alarms.spend(now)

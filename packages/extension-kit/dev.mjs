@@ -152,10 +152,9 @@ async function update() {
     const { id, ...version } = await build(folder, { dev: true }), now = JSON.stringify([id, version])
     if (now !== last) {
       const { answer } = await call(`extensions/${id}/versions`, version, { authorization: `Bearer ${token}` })
-      // In the preview, what it asks for is allowed.
-      await call(`extensions/${id}/on`, { allow: version.permissions ?? [] })
       const content = { extension: id, height: version.height ?? 160 }
       if (onBoard !== JSON.stringify(content)) {
+        await call(`extensions/${id}/on`, {})
         await call('sync', { changes: [{ id: card, patch: onBoard ? { content } : { id: card, kind: 'card', boardId: 'home', type: 'extension', x: 0, y: 0, w: 320, h: content.height, z: 1, color: 'none', columnId: null, createdAt: Date.now(), content } }] })
         onBoard = JSON.stringify(content)
       }

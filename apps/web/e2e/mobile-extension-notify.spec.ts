@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { inside, walk } from './extension-permission-checks.ts'
+import { inside, walk } from './extension-notify-checks.ts'
 import { fakePush, pushService } from './push-checks.ts'
 
 // Phones have no right-click: "Notify me" is under More for a selected card.
@@ -13,7 +13,7 @@ for (const mode of ['dark', 'light']) test(`choose Notify me with a thumb, and g
     const card = page.getByTestId('extension-card')
     const at = { position: { x: 160, y: 20 } }
     await walk(page, service, {
-      ...(process.env.QA_SHOTS && info.project.name === 'mobile-webkit' && { shot: async (name: string) => { await page.screenshot({ path: `../../docs/qa/extension-permissions/phone-${mode}-${name}.png` }) } }),
+      ...(process.env.QA_SHOTS && info.project.name === 'mobile-webkit' && { shot: async (name: string) => { await page.screenshot({ path: `../../docs/qa/extension-notify/phone-${mode}-${name}.png` }) } }),
       press: (id) => page.getByTestId(id).tap(),
       menu: async () => {
         await card.tap(at)

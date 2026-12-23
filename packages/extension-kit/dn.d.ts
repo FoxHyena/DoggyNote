@@ -35,15 +35,15 @@ declare const dn: {
   /** Runs for each message from someone else. `from` tells people apart, but isn't a name. */
   onMessage: (message: any, from: string) => void
   /**
-   * Who's using this copy of the card, or null if you may not know. Needs `"permissions": ["name"]` in
-   * extension.json, and an admin has to allow it. The name can change; the id doesn't.
+   * Who's using this copy of the card. The name can change; the id doesn't.
+   * Null in an older Mac app, where `version` is 1.
    */
   readonly me: { id: string; name: string } | null
   /** True if this person chose "Notify me" on this card. Only they can: right-click the card, or More on a phone. */
   readonly notifying: boolean
   /**
    * Notify everyone who chose "Notify me" on this card, at a time, even with DoggyNote closed. The same key
-   * replaces the earlier one, and no time cancels it. Needs `"permissions": ["notify"]`, allowed by an admin.
+   * replaces the earlier one, and no time cancels it.
    *
    * At most 20 waiting on a card, up to 30 days ahead, 200 characters. The extension's name is the title.
    *

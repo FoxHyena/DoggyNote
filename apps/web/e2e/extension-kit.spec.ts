@@ -74,9 +74,7 @@ test('from the template to a live preview with two people', async ({ page }) => 
     await expect(rex.getByTestId('extension-problem')).toHaveCount(0)
     await expect(his!.getByRole('button', { name: 'Give a treat' })).toBeVisible()
 
-    // What it asks for is allowed here, and each person is themselves.
-    const about = join(folder, 'extension.json')
-    await writeFile(about, JSON.stringify({ ...JSON.parse(await readFile(about, 'utf8')), permissions: ['name', 'notify'] }))
+    // Each person is themselves, and chooses their own notifications.
     await writeFile(main, `const who = document.createElement('p'), ask = document.createElement('button')
       dn.on = () => { who.textContent = dn.me?.name + (dn.notifying ? ' is told' : ' isn’t told') }
       ask.textContent = 'Remind'; ask.onclick = async () => { ask.textContent = await dn.notify('a', dn.now() + 60000, 'Walk') ? 'Set' : 'Not set' }

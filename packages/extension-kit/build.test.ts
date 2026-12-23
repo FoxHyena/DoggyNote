@@ -31,13 +31,6 @@ test('turns several files, styles and pictures into one script', async () => {
   expect(preview).toContain('"main.ts:4"')
 })
 
-test('passes on what it asks for', async () => {
-  await files({ 'extension.json': '{ "id": "jar", "permissions": ["notify"] }', 'index.js': 'dn.on()' })
-  expect(await build(folder)).toMatchObject({ permissions: ['notify'] })
-  await files({ 'extension.json': '{ "id": "jar", "permissions": ["email"] }' })
-  await expect(build(folder)).rejects.toThrow('can list "name" and "notify"')
-})
-
 test('says what to fix', async () => {
   await expect(build(folder)).rejects.toThrow('Could not read extension.json')
   await files({ 'extension.json': '{ "name": "Jar" }' })

@@ -25,4 +25,3 @@ console.log({
   waiting: 'An admin has to approve it once: Account, then Extensions. Later versions go live by themselves.',
   off: 'An admin has turned this extension off, so nobody sees it until they turn it back on.',
 }[answer.state] ?? '')
-if (answer.waiting) console.log(`It asks for something new (${answer.waiting.join(', ')}). It runs without that until an admin allows it: Account, then Extensions.`)

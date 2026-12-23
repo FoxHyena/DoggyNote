@@ -7,7 +7,7 @@ import { user } from '../state/session.ts'
 import { setNotification } from '../state/extensionNotify.ts'
 import { camera, editingId, endEdit } from '../state/ui.ts'
 import { touch } from '../state/device.ts'
-import { claimFrame, clockOffset, extensionCan, extensionPage, isFollowing, isStopped, kit, onRoomMessages, runsPage, saves, showsErrors, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
+import { claimFrame, clockOffset, extensionPage, isFollowing, isStopped, kit, onRoomMessages, runsPage, saves, showsErrors, stopExtension, tellRoom, watchPublished, type ExtensionContent } from '../state/extensionFrames.ts'
 import { exporting } from '../state/export.ts'
 import { theme } from '../theme.ts'
 import { Icon } from '../ui/icons.tsx'
@@ -40,9 +40,9 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
   const testPage = () => `${API_BASE}/api/extension-frames/${encodeURIComponent(name())}${typeof content().query === 'string' ? `?${content().query}` : ''}`
   // A new version waits until this person has finished with the one they're using.
   const src = createMemo<string | null | undefined>((was) => { const now = extensionPage(name(), testPage()); return active() && was && now && !kit ? was : now })
-  /** Who's using it, only where an admin allowed the extension to know. */
-  const me = createMemo(() => { const u = user(); return u && extensionCan(name(), 'name') ? { id: u.id, name: profileName(u) } : null }, null, { equals: (a, b) => a?.id === b?.id && a?.name === b?.name })
-  const notifying = createMemo(() => extensionCan(name(), 'notify') && isFollowing(id))
+  /** Who's using it. A page only runs once an admin has approved the extension. */
+  const me = createMemo(() => { const u = user(); return u ? { id: u.id, name: profileName(u) } : null }, null, { equals: (a, b) => a?.id === b?.id && a?.name === b?.name })
+  const notifying = createMemo(() => isFollowing(id))
   // What went wrong in the page, first thing first. A new version starts clean.
   const [problem, setProblem] = createSignal('')
   const report = (text: string) => setProblem((first) => first || text.slice(0, 300))
@@ -132,7 +132,7 @@ export function ExtensionCard(props: { card: Card; editing: boolean; lod: boolea
       // Alongside the last save, as a page may do both when a field is left.
       if (m.type === 'notify' && (active() || performance.now() - leftAt < LAST_SAVE_MS)) {
         const { n } = m
-        void setNotification(id, name(), m.key, m.at, m.text).then((problem) => { if (problem) report(problem); send({ answer: n, ok: !problem }) })
+        void setNotification(id, m.key, m.at, m.text).then((problem) => { if (problem) report(problem); send({ answer: n, ok: !problem }) })
         return
       }
       if (!active() && !lastSave) {

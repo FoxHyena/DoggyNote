@@ -50,7 +50,7 @@ An extension should feel like a small app that several people share. There are t
 
 - They go through the board's existing live connection to everyone else with the card open, and are never saved. Someone who opens the card later doesn't get them.
 - Only someone who's using the card and can edit the board can send. Everyone looking at it receives them.
-- `from` tells senders apart. It isn't a name: the page isn't told who anyone is.
+- `from` tells senders apart. It isn't a name, and doesn't match `dn.me.id`.
 - Messages go out together every 50 ms, up to 8 KB at a time. What doesn't fit is dropped. The server passes on at most 30 of these a second per person, and checks who may send and receive at most once a second, so someone removed from the board stops getting them within about a second.
 
 **The clock: `dn.now()`.** The server's time, so a shared timer ends at the same moment for everyone, even when someone's clock is wrong. The `timer` test page saves when the timer *ends*, not each second, so a whole run costs a save or two.
@@ -77,7 +77,7 @@ Rule 11 in `CLAUDE.md` says uploaded files never run as pages. The one exception
 
 - **A separate address.** A second, small Worker (`apps/server/src/extensionHost.ts`) serves the pages, never the address that has the app or its API. Its code only reads published files, and it has no database, secrets or sessions. A page that escapes its frame still finds no one's session or boards there.
 - **Our page, their script.** An extension is one script file. The page around it is ours, so an extension can't bring markup that gets past Trusted Types (see 2 above). The frame stays sandboxed, without `allow-same-origin`.
-- **Approved once.** Later versions go live by themselves, so the friend building one isn't held up. That means trusting its owner, not each version. What it may do beyond that (see who's using it, send notifications) an admin allows separately. A version that asks for something new goes live without it, so there's nothing to hold back.
+- **Approved once.** Later versions go live by themselves, so the friend building one isn't held up. That means trusting its owner, not each version. Approval covers everything an extension can do, including seeing who's using it (`dn.me`) and sending notifications. There are no separate permissions.
 - **Off means off.** The Worker checks a marker file for every page it serves, so turning an extension off stops it without waiting for the app to notice.
 - **Addresses don't get reused.** Each version's address is the hash of its code, so a cached copy is never the wrong version.
 - Every other uploaded file is still only a download.
@@ -93,8 +93,9 @@ Not covered: view-only share links show the placeholder, not the extension.
 `dn.notify` (`extensionNotify.ts`) saves a time, and the server sends the notification. No extension code runs for it, so it works with DoggyNote closed.
 
 - **People choose it themselves, per card** ("Notify me"). The extension can't pick who is told, and isn't told who follows it.
-- **The page is never trusted with it.** The card passes on `dn.notify` only while it's in use, and limits how often: ten at once, then one every ten seconds. The server checks that the sender can edit the board and that an admin allowed it.
-- **Checked again as it's sent** (`followedCard`): the card and its board are still there, the person still follows it and can open it, and the extension is still on and allowed.
+- **The page is never trusted with it.** The card passes on `dn.notify` only while it's in use, and limits how often: ten at once, then one every ten seconds. The server checks that the sender can edit the board and that the extension is approved and on.
+- **Checked again as it's sent** (`followedCard`): the card and its board are still there, the person still follows it and can open it, and the extension is still on.
+- **"Notify me" shows only where it can do something:** when the live version's code uses `dn.notify`, which the server checks as it's published, or when this person already chose it.
 - **The title is the extension's name**, so its text can't pass for DoggyNote or someone else.
 - **Cost:** two database writes, plus one for each person who follows the card.
 - **Not covered:** the Mac app has no push. People who can only view a board aren't offered it, because they have no card menu; the server would allow it.
@@ -102,7 +103,6 @@ Not covered: view-only share links show the placeholder, not the extension.
 ## Running in the background (decided, not built)
 
 A saved time already covers "notify at 15:00". This is for what's left, such as a running timer shown while the card isn't on screen.
-
 
 For running timers and notifications, an extension on a board can ask to run in the background.
 

@@ -25,7 +25,6 @@ Set `DOGGYNOTE_URL` to publish to another DoggyNote. To publish from CI or a hom
 
 - **`id`**: 2 to 40 small letters, digits or dashes, starting with a letter. It belongs to whoever published it first, and can't change.
 - **`name`** and **`height`** (60 to 800, 160 if left out). Changing them needs only a publish; cards already on a board keep the height they were added with.
-- **`permissions`**: what it needs an admin's OK for: `"name"`, `"notify"` or both ([what they do](building-extensions.md#asking-for-more)). A version that asks for something new goes live without it until an admin chooses **Allow** in **Account → Extensions**.
 - **`main`**: where the code starts (`index.js` if left out). With everything it imports it can be 1 MB.
 
 ## Looking after them
@@ -36,7 +35,7 @@ In **Account → Extensions**:
 - **Turn off** (admins): the page stops being served at once, and open boards drop it within a minute. Cards keep their saved values and show their last summary. New versions wait until it's turned back on.
 - **Lost a key?** Replacing it stops the old one. A key works for a year, can publish only its owner's extensions, and stops when they change their password.
 
-Approving an extension means trusting its owner with later versions too: nobody reviews those. The sandbox is what limits them.
+Approving an extension means trusting its owner with later versions too: nobody reviews those. It also lets the extension see the name of whoever is using it, and notify people who choose **Notify me** on its card. The sandbox is what limits the rest.
 
 ## Turning it on for a site
 
